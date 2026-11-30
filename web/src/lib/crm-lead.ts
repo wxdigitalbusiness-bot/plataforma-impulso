@@ -98,35 +98,35 @@ export async function upsertCrmLead(input: LeadUpsertInput): Promise<LeadUpsertR
       ad_id, ctwa_clid, source_app, ad_title, ad_body, ad_media_url,
       data_criacao, fase, webhook_origem, criado_manual
     ) VALUES (
-      ${leadId},
-      ${clientKey},
-      ${clientName},
-      ${pushName ?? ""},
-      ${phoneDigits},
-      ${adId},
-      ${ctwaClid},
-      ${sourceApp},
-      ${adTitle},
-      ${adBody},
-      ${adMediaUrl},
+      ${leadId}::text,
+      ${clientKey}::text,
+      ${clientName}::text,
+      ${pushName ?? ""}::text,
+      ${phoneDigits}::text,
+      ${adId}::text,
+      ${ctwaClid}::text,
+      ${sourceApp}::text,
+      ${adTitle}::text,
+      ${adBody}::text,
+      ${adMediaUrl}::text,
       ${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(recebidaEm)},
       'Novo Lead',
       'plataforma',
-      ${criadoManual}
+      ${criadoManual}::boolean
     )
     ON CONFLICT (lead_id) DO UPDATE SET
-      lead_whatsapp  = COALESCE(NULLIF(fb_leads.lead_whatsapp, ''), ${phoneDigits}),
+      lead_whatsapp  = COALESCE(NULLIF(fb_leads.lead_whatsapp, ''), ${phoneDigits}::text),
       lead_nome      = CASE
-        WHEN TRIM(COALESCE(fb_leads.lead_nome, '')) = '' AND ${pushName} IS NOT NULL
-        THEN ${pushName}
+        WHEN TRIM(COALESCE(fb_leads.lead_nome, '')) = '' AND ${pushName}::text IS NOT NULL
+        THEN ${pushName}::text
         ELSE fb_leads.lead_nome
       END,
-      ctwa_clid      = COALESCE(fb_leads.ctwa_clid,    ${ctwaClid}),
-      ad_id          = COALESCE(fb_leads.ad_id,         ${adId}),
-      source_app     = COALESCE(fb_leads.source_app,    ${sourceApp}),
-      ad_title       = COALESCE(fb_leads.ad_title,      ${adTitle}),
-      ad_body        = COALESCE(fb_leads.ad_body,       ${adBody}),
-      ad_media_url   = COALESCE(fb_leads.ad_media_url,  ${adMediaUrl}),
+      ctwa_clid      = COALESCE(fb_leads.ctwa_clid,    ${ctwaClid}::text),
+      ad_id          = COALESCE(fb_leads.ad_id,         ${adId}::text),
+      source_app     = COALESCE(fb_leads.source_app,    ${sourceApp}::text),
+      ad_title       = COALESCE(fb_leads.ad_title,      ${adTitle}::text),
+      ad_body        = COALESCE(fb_leads.ad_body,       ${adBody}::text),
+      ad_media_url   = COALESCE(fb_leads.ad_media_url,  ${adMediaUrl}::text),
       webhook_origem = COALESCE(fb_leads.webhook_origem, 'plataforma')
   `;
 

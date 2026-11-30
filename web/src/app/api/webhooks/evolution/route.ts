@@ -40,12 +40,12 @@ async function logWebhookEvent(data: LogData) {
         phone, push_name, from_me, ad_id, ctwa_clid, source_app,
         tipo_msg, conteudo, client_key, lead_id, erro_msg
       ) VALUES (
-        ${data.instance}, ${data.eventType}, ${data.status}, ${data.motivoSkip},
+        ${data.instance}::text, ${data.eventType}::text, ${data.status}::text, ${data.motivoSkip}::text,
         ${raw}::jsonb,
-        ${data.phone}, ${data.pushName}, ${data.fromMe},
-        ${data.adId}, ${data.ctwaClid}, ${data.sourceApp},
-        ${data.tipoMsg}, ${data.conteudo}, ${data.clientKey},
-        ${data.leadId}, ${data.erroMsg}
+        ${data.phone}::text, ${data.pushName}::text, ${data.fromMe}::boolean,
+        ${data.adId}::text, ${data.ctwaClid}::text, ${data.sourceApp}::text,
+        ${data.tipoMsg}::text, ${data.conteudo}::text, ${data.clientKey}::text,
+        ${data.leadId}::text, ${data.erroMsg}::text
       )
     `;
   } catch (err) {
