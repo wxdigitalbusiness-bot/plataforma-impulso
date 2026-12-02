@@ -20,7 +20,7 @@ export async function atualizarConvidadosReal(eventoId: number, qtd: number | nu
   return { ok: true };
 }
 
-// Marcar pagamento como pago/pendente — só admin.
+// Marcar pagamento como pago/pendente — só quem vê valores (admin e atendente).
 export async function marcarPagamentoPortal(
   eventoId: number,
   campo: "sinal" | "restante",
@@ -28,7 +28,7 @@ export async function marcarPagamentoPortal(
 ): Promise<Result> {
   const session = await getPortalSession();
   if (!session) return { ok: false, erro: "Sessão expirada." };
-  if (session.role !== "admin") return { ok: false, erro: "Sem permissão." };
+  if (session.role !== "admin" && session.role !== "atendente") return { ok: false, erro: "Sem permissão." };
 
   const evento = await db.eventoContrato.findUnique({ where: { id: eventoId }, select: { clienteId: true } });
   if (!evento || evento.clienteId !== session.clienteId) return { ok: false, erro: "Evento não encontrado." };

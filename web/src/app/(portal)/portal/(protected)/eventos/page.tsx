@@ -9,6 +9,8 @@ export default async function PortalEventosPage() {
   const session = await getPortalSession();
   if (!session) redirect("/portal/login");
 
+  const podeVerValor = session.role === "admin" || session.role === "atendente";
+
   const eventosRaw = await db.eventoContrato.findMany({
     where: { clienteId: session.clienteId },
     orderBy: { dataEvento: "asc" },
@@ -25,7 +27,7 @@ export default async function PortalEventosPage() {
     horaFim: e.horaFim,
     qtdConvidados: e.qtdConvidados,
     qtdConvidadosReal: e.qtdConvidadosReal,
-    valorContrato: session.role === "admin" && e.valorContrato !== null ? Number(e.valorContrato) : null,
+    valorContrato: podeVerValor && e.valorContrato !== null ? Number(e.valorContrato) : null,
     sinalPagoEm: e.sinalPagoEm ? e.sinalPagoEm.toISOString() : null,
     restantePagoEm: e.restantePagoEm ? e.restantePagoEm.toISOString() : null,
     status: e.status,
@@ -41,7 +43,7 @@ export default async function PortalEventosPage() {
           {eventos.length} {eventos.length === 1 ? "evento" : "eventos"}
         </span>
       </div>
-      <EventosPortalList eventos={eventos} ehAdmin={session.role === "admin"} />
+      <EventosPortalList eventos={eventos} podeVerValor={podeVerValor} />
     </div>
   );
 }
