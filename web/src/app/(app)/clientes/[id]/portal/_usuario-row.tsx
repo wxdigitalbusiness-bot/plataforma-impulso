@@ -12,9 +12,10 @@ type Props = {
   telefone: string | null;
   ativo: boolean;
   criadoEm: string;
+  role: string;
 };
 
-export function UsuarioRow({ clienteId, id, nome, email, telefone, ativo, criadoEm }: Props) {
+export function UsuarioRow({ clienteId, id, nome, email, telefone, ativo, criadoEm, role }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
@@ -43,6 +44,11 @@ export function UsuarioRow({ clienteId, id, nome, email, telefone, ativo, criado
       </td>
       <td className="px-4 py-2.5 text-neutral-500">{email ?? "—"}</td>
       <td className="px-4 py-2.5 text-neutral-500">{telefone ?? "—"}</td>
+      <td className="px-4 py-2.5">
+        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${role === "admin" ? "bg-violet-100 text-violet-700" : "bg-neutral-100 text-neutral-600"}`}>
+          {role === "admin" ? "Admin" : "Operador"}
+        </span>
+      </td>
       <td className="px-4 py-2.5 text-neutral-400">
         {new Date(criadoEm).toLocaleDateString("pt-BR")}
       </td>

@@ -57,6 +57,7 @@ model Cliente {
   portalMostrarHistorico   Boolean @default(false) @map("portal_mostrar_historico")
   portalMostrarDocumentos  Boolean @default(false) @map("portal_mostrar_documentos")
   portalMostrarFaturamento Boolean @default(false) @map("portal_mostrar_faturamento")
+  portalMostrarEventos     Boolean @default(false) @map("portal_mostrar_eventos")
 
   contas          ClienteAtivo[]
   relatorios      RelatorioPublico[]
@@ -64,8 +65,50 @@ model Cliente {
   documentos      ClienteDocumento[]
   faturas         ClienteFatura[]
   linkPages       LinkPage[]
+  eventos         EventoContrato[]
 
   @@map("clientes")
+}
+
+/** Contrato de evento (ex: buffet/festa) com data marcada, pagamento em sinal + restante. */
+model EventoContrato {
+  id                Int       @id @default(autoincrement())
+  clienteId         Int       @map("cliente_id")
+  leadId            String?   @map("lead_id")
+  nomeContratante   String    @map("nome_contratante")
+  whatsapp          String?
+  endereco          String?
+  dataEvento        DateTime  @map("data_evento") @db.Date
+  horaInicio        String?   @map("hora_inicio")
+  horaFim           String?   @map("hora_fim")
+  qtdConvidados     Int?      @map("qtd_convidados")
+  qtdConvidadosReal Int?      @map("qtd_convidados_real")
+  valorContrato     Decimal?  @map("valor_contrato") @db.Decimal(10, 2)
+  sinalPagoEm       DateTime? @map("sinal_pago_em") @db.Date
+  restantePagoEm    DateTime? @map("restante_pago_em") @db.Date
+  observacoes       String?
+  status            String    @default("confirmado")
+  criadoPor         String?   @map("criado_por")
+  criadoEm          DateTime  @default(now()) @map("criado_em") @db.Timestamptz()
+  atualizadoEm      DateTime  @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz()
+
+  cliente           Cliente             @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  itens             EventoContratoItem[]
+
+  @@index([clienteId, dataEvento], map: "idx_eventos_contrato_cliente")
+  @@map("eventos_contrato")
+}
+
+model EventoContratoItem {
+  id          Int     @id @default(autoincrement())
+  eventoId    Int     @map("evento_id")
+  nomeItem    String  @map("nome_item")
+  quantidade  Int     @default(1)
+  observacao  String?
+
+  evento      EventoContrato @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+
+  @@map("eventos_contrato_itens")
 }
 
 model ClienteDocumento {

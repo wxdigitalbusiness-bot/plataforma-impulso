@@ -15,6 +15,7 @@ type PortalUser = {
   telefone: string | null;
   ativo: boolean;
   criado_em: Date;
+  role: string;
 };
 
 export default async function ClientePortalPage({ params }: Props) {
@@ -26,7 +27,7 @@ export default async function ClientePortalPage({ params }: Props) {
   if (!cliente) notFound();
 
   const usuarios = await db.$queryRaw<PortalUser[]>`
-    SELECT id, nome, email, telefone, ativo, criado_em
+    SELECT id, nome, email, telefone, ativo, criado_em, role
     FROM portal_usuarios
     WHERE cliente_id = ${clienteId}
     ORDER BY criado_em DESC
@@ -56,6 +57,7 @@ export default async function ClientePortalPage({ params }: Props) {
                 <th className="px-4 py-3 text-left font-medium">Nome</th>
                 <th className="px-4 py-3 text-left font-medium">Email</th>
                 <th className="px-4 py-3 text-left font-medium">WhatsApp</th>
+                <th className="px-4 py-3 text-left font-medium">Nível</th>
                 <th className="px-4 py-3 text-left font-medium">Criado em</th>
                 <th className="px-4 py-3 text-right font-medium">Ação / Status</th>
               </tr>
@@ -71,6 +73,7 @@ export default async function ClientePortalPage({ params }: Props) {
                   telefone={u.telefone}
                   ativo={u.ativo}
                   criadoEm={u.criado_em.toISOString()}
+                  role={u.role}
                 />
               ))}
             </tbody>

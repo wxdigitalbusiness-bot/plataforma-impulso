@@ -498,6 +498,17 @@ export function ConversaPanel({ clienteId, lead, etapas, onClose, onFaseChange, 
           </span>
         </div>
         <div className="ml-3 flex shrink-0 items-center gap-1">
+          <a
+            href={`/clientes/${clienteId}/eventos?leadId=${encodeURIComponent(lead.lead_id)}&nome=${encodeURIComponent(lead.lead_nome || "")}&whatsapp=${encodeURIComponent(lead.lead_whatsapp)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Agendar evento para este lead"
+            className="rounded-lg p-1.5 text-neutral-400 hover:bg-violet-50 hover:text-violet-600"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </a>
           <button
             onClick={marcarComoColaborador}
             disabled={marcandoColaborador}

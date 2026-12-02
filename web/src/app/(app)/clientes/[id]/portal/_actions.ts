@@ -18,7 +18,11 @@ function linkAcesso(token: string): string {
   return `${base}/portal/acesso/${token}`;
 }
 
-export async function convidarPortalUsuario(clienteId: number, telefoneInput: string): Promise<Result> {
+export async function convidarPortalUsuario(
+  clienteId: number,
+  telefoneInput: string,
+  role: "admin" | "operador" = "operador",
+): Promise<Result> {
   const telefoneDigits = telefoneInput.replace(/\D/g, "");
   if (!telefoneDigits) return { ok: false, erro: "Informe o WhatsApp." };
   const telefone = telefoneDigits.startsWith("55") ? telefoneDigits : `55${telefoneDigits}`;
@@ -29,7 +33,7 @@ export async function convidarPortalUsuario(clienteId: number, telefoneInput: st
   const token = gerarToken();
   await db.$executeRaw`
     INSERT INTO portal_usuarios (telefone, token, token_expira_em, cliente_id, role, ativo)
-    VALUES (${telefone}, ${token}, ${tokenExpiraEm()}, ${clienteId}, 'operador', true)
+    VALUES (${telefone}, ${token}, ${tokenExpiraEm()}, ${clienteId}, ${role}, true)
   `;
 
   const texto =
