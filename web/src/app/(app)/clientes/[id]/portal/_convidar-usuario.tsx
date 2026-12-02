@@ -7,6 +7,7 @@ import { convidarPortalUsuario } from "./_actions";
 export function ConvidarUsuario({ clienteId }: { clienteId: number }) {
   const router = useRouter();
   const [telefone, setTelefone] = useState("");
+  const [role, setRole] = useState<"admin" | "operador">("operador");
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -15,7 +16,7 @@ export function ConvidarUsuario({ clienteId }: { clienteId: number }) {
     setErro(null);
     setOk(false);
     startTransition(async () => {
-      const r = await convidarPortalUsuario(clienteId, telefone);
+      const r = await convidarPortalUsuario(clienteId, telefone, role);
       if (!r.ok) {
         setErro(r.erro);
         return;
@@ -39,6 +40,14 @@ export function ConvidarUsuario({ clienteId }: { clienteId: number }) {
           placeholder="WhatsApp (ex.: (63) 98438-6017)"
           className="flex-1 min-w-[200px] rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
         />
+        <select
+          value={role}
+          onChange={(e) => setRole(e.target.value as "admin" | "operador")}
+          className="rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
+        >
+          <option value="operador">Operador (sem valores financeiros)</option>
+          <option value="admin">Admin (vê tudo)</option>
+        </select>
         <button
           type="button"
           onClick={enviar}

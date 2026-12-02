@@ -25,6 +25,7 @@ export default async function PortalLayout({ children }: { children: React.React
         portalMostrarHistorico:   true,
         portalMostrarDocumentos:  true,
         portalMostrarFaturamento: true,
+        portalMostrarEventos:     true,
       },
     }),
     db.$queryRaw<[{ count: bigint }]>`
@@ -42,6 +43,7 @@ export default async function PortalLayout({ children }: { children: React.React
     hasMeta   && cliente?.portalMostrarDashboard  && { href: "/portal/meta",        label: "Meta Ads" },
     hasGoogle && cliente?.portalMostrarDashboard  && { href: "/portal/google",      label: "Google Ads" },
     hasCrm    && cliente?.portalMostrarCrm        && { href: "/portal/leads",       label: "Leads" },
+    cliente?.portalMostrarEventos    && { href: "/portal/eventos",    label: "Eventos" },
     hasTarefas && { href: "/portal/tarefas", label: "Tarefas" },
     cliente?.portalMostrarRelatorios  && { href: "/portal/relatorios",  label: "Relatórios" },
     cliente?.portalMostrarResultados  && { href: "/portal/resultados",  label: "Resultados" },

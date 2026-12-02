@@ -34,6 +34,7 @@ export default async function PerfilClienteLayout({ children, params }: Props) {
     { href: base, label: "Visão Geral", exact: true },
     { href: dashboardHref, label: "Dashboard" },
     ...(hasCrm ? [{ href: `${base}/crm`, label: "CRM" }] : []),
+    ...(hasCrm ? [{ href: `${base}/eventos`, label: "Eventos" }] : []),
     { href: `${base}/relatorios`, label: "Relatórios" },
     ...(hasCrm ? [{ href: `${base}/resultados`, label: "Resultados" }] : []),
     { href: `${base}/documentos`, label: "Documentos" },

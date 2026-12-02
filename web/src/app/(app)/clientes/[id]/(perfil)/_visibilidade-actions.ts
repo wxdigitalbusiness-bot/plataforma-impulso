@@ -11,7 +11,8 @@ export type AbaPortal =
   | "resultados"
   | "historico"
   | "documentos"
-  | "faturamento";
+  | "faturamento"
+  | "eventos";
 
 export async function alternarVisibilidadePortal(
   clienteId: number,
@@ -28,6 +29,7 @@ export async function alternarVisibilidadePortal(
     aba === "resultados"  ? { portalMostrarResultados: valor }  :
     aba === "historico"   ? { portalMostrarHistorico: valor }   :
     aba === "documentos"  ? { portalMostrarDocumentos: valor }  :
+    aba === "eventos"     ? { portalMostrarEventos: valor }     :
                              { portalMostrarFaturamento: valor };
 
   await db.cliente.update({ where: { id: clienteId }, data });
