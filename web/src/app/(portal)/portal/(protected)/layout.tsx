@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getPortalSession } from "@/lib/portal-session";
+import { ABAS_PERMITIDAS_PORTAL } from "@/lib/portal-acesso";
 import { logoutPortal } from "../_logout-action";
 import { db } from "@/lib/db";
 import Link from "next/link";
@@ -52,6 +53,12 @@ export default async function PortalLayout({ children }: { children: React.React
     cliente?.portalMostrarHistorico   && { href: "/portal/historico",   label: "O que fizemos" },
   ].filter(Boolean) as { href: string; label: string }[];
 
+  // Níveis restritos: só enxergam um subconjunto fixo de abas, independente
+  // das configurações do cliente. Qualquer outro role (admin, operador, ou
+  // valores legados) mantém o comportamento normal acima.
+  const permitidas = ABAS_PERMITIDAS_PORTAL[session.role];
+  const navFinal = permitidas ? NAV.filter((n) => permitidas.includes(n.href)) : NAV;
+
   const nome = cliente?.nome ?? session.clienteNome;
   const iniciais = nome.trim().split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? "").join("");
 
@@ -93,7 +100,7 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
 
         <nav className="hidden items-center gap-1 border-t border-neutral-100 px-6 py-2 md:flex">
-          {NAV.map((n) => (
+          {navFinal.map((n) => (
             <Link
               key={n.href}
               href={n.href}
@@ -106,7 +113,7 @@ export default async function PortalLayout({ children }: { children: React.React
 
         {/* Mobile nav */}
         <div className="flex gap-1 overflow-x-auto border-t border-neutral-100 px-4 py-2 md:hidden">
-          {NAV.map((n) => (
+          {navFinal.map((n) => (
             <Link
               key={n.href}
               href={n.href}

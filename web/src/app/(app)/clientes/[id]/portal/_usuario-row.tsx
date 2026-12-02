@@ -15,6 +15,16 @@ type Props = {
   role: string;
 };
 
+const ROLE_LABEL: Record<string, string> = {
+  admin: "Admin", operador: "Operador", atendente: "Atendente", pizzaiolo: "Pizzaiolo",
+};
+const ROLE_CLS: Record<string, string> = {
+  admin: "bg-violet-100 text-violet-700",
+  operador: "bg-neutral-100 text-neutral-600",
+  atendente: "bg-blue-100 text-blue-700",
+  pizzaiolo: "bg-amber-100 text-amber-700",
+};
+
 export function UsuarioRow({ clienteId, id, nome, email, telefone, ativo, criadoEm, role }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -45,8 +55,8 @@ export function UsuarioRow({ clienteId, id, nome, email, telefone, ativo, criado
       <td className="px-4 py-2.5 text-neutral-500">{email ?? "—"}</td>
       <td className="px-4 py-2.5 text-neutral-500">{telefone ?? "—"}</td>
       <td className="px-4 py-2.5">
-        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${role === "admin" ? "bg-violet-100 text-violet-700" : "bg-neutral-100 text-neutral-600"}`}>
-          {role === "admin" ? "Admin" : "Operador"}
+        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ROLE_CLS[role] ?? ROLE_CLS.operador}`}>
+          {ROLE_LABEL[role] ?? "Operador"}
         </span>
       </td>
       <td className="px-4 py-2.5 text-neutral-400">

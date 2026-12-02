@@ -21,7 +21,7 @@ function linkAcesso(token: string): string {
 export async function convidarPortalUsuario(
   clienteId: number,
   telefoneInput: string,
-  role: "admin" | "operador" = "operador",
+  role: "admin" | "operador" | "atendente" | "pizzaiolo" = "operador",
 ): Promise<Result> {
   const telefoneDigits = telefoneInput.replace(/\D/g, "");
   if (!telefoneDigits) return { ok: false, erro: "Informe o WhatsApp." };

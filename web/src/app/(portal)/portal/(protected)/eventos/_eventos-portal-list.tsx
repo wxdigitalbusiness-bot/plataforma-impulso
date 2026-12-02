@@ -34,7 +34,7 @@ function pagamentoInfo(e: Evento) {
   return { label: "Sinal pendente", cls: "bg-red-100 text-red-700" };
 }
 
-export function EventosPortalList({ eventos, ehAdmin }: { eventos: Evento[]; ehAdmin: boolean }) {
+export function EventosPortalList({ eventos, podeVerValor }: { eventos: Evento[]; podeVerValor: boolean }) {
   const router = useRouter();
   const [editandoReal, setEditandoReal] = useState<number | null>(null);
   const [valorReal, setValorReal] = useState("");
@@ -104,11 +104,11 @@ export function EventosPortalList({ eventos, ehAdmin }: { eventos: Evento[]; ehA
                 </button>
               )}
 
-              {ehAdmin && e.valorContrato != null && (
+              {podeVerValor && e.valorContrato != null && (
                 <span>Valor: <strong>{e.valorContrato.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</strong></span>
               )}
 
-              {ehAdmin ? (
+              {podeVerValor ? (
                 <>
                   <button
                     onClick={() => togglePagamento(e, "sinal")}
