@@ -1,9 +1,13 @@
 "use client";
 
 export function NomesField({
-  label, placeholder, nomes, onChange,
-}: { label: string; placeholder: string; nomes: string[]; onChange: (nomes: string[]) => void }) {
+  label, placeholder, nomes, onChange, sugestoes,
+}: {
+  label: string; placeholder: string; nomes: string[]; onChange: (nomes: string[]) => void;
+  sugestoes?: string[];
+}) {
   const lista = nomes.length > 0 ? nomes : [""];
+  const datalistId = `sugestoes-${label.replace(/\W+/g, "-").toLowerCase()}`;
 
   function setNome(idx: number, v: string) {
     const next = [...lista];
@@ -22,6 +26,11 @@ export function NomesField({
   return (
     <div>
       <label className="mb-1.5 block text-xs font-medium text-neutral-600">{label}</label>
+      {sugestoes && sugestoes.length > 0 && (
+        <datalist id={datalistId}>
+          {sugestoes.map((s) => <option key={s} value={s} />)}
+        </datalist>
+      )}
       <div className="space-y-2">
         {lista.map((nome, idx) => (
           <div key={idx} className="flex gap-2">
@@ -29,6 +38,7 @@ export function NomesField({
               value={nome}
               onChange={(e) => setNome(idx, e.target.value)}
               placeholder={placeholder}
+              list={sugestoes ? datalistId : undefined}
               className="flex-1 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm outline-none focus:border-violet-500"
             />
             <button onClick={() => remover(idx)} className="px-2 text-neutral-400 hover:text-red-500">✕</button>

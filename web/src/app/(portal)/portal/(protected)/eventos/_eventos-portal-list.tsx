@@ -57,8 +57,11 @@ function pagamentoInfo(e: Evento) {
 }
 
 export function EventosPortalList({
-  eventos, podeVerValor, podeEditar,
-}: { eventos: Evento[]; podeVerValor: boolean; podeEditar: boolean }) {
+  eventos, podeVerValor, podeEditar, pizzaiolosConhecidos, garconsConhecidos,
+}: {
+  eventos: Evento[]; podeVerValor: boolean; podeEditar: boolean;
+  pizzaiolosConhecidos: string[]; garconsConhecidos: string[];
+}) {
   const router = useRouter();
   const [editandoReal, setEditandoReal] = useState<number | null>(null);
   const [valorReal, setValorReal] = useState("");
@@ -363,12 +366,14 @@ export function EventosPortalList({
                   placeholder="Nome do pizzaiolo"
                   nomes={form.pizzaiolos}
                   onChange={(nomes) => setForm({ ...form, pizzaiolos: nomes })}
+                  sugestoes={pizzaiolosConhecidos}
                 />
                 <NomesField
                   label="Garçom(ns)"
                   placeholder="Nome do garçom"
                   nomes={form.garcons}
                   onChange={(nomes) => setForm({ ...form, garcons: nomes })}
+                  sugestoes={garconsConhecidos}
                 />
               </div>
 

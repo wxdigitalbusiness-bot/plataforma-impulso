@@ -2,6 +2,7 @@ import { getPortalSession } from "@/lib/portal-session";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { EventosPortalList } from "./_eventos-portal-list";
+import { getNomesEquipe } from "@/lib/eventos-equipe";
 
 export const dynamic = "force-dynamic";
 
@@ -12,11 +13,14 @@ export default async function PortalEventosPage() {
   const podeVerValor = session.role === "admin" || session.role === "atendente";
   const podeEditar = session.role === "admin";
 
-  const eventosRaw = await db.eventoContrato.findMany({
-    where: { clienteId: session.clienteId },
-    orderBy: { dataEvento: "asc" },
-    include: { itens: true },
-  });
+  const [eventosRaw, equipe] = await Promise.all([
+    db.eventoContrato.findMany({
+      where: { clienteId: session.clienteId },
+      orderBy: { dataEvento: "asc" },
+      include: { itens: true },
+    }),
+    getNomesEquipe(session.clienteId),
+  ]);
 
   const eventos = eventosRaw.map((e) => ({
     id: e.id,
@@ -46,7 +50,10 @@ export default async function PortalEventosPage() {
           {eventos.length} {eventos.length === 1 ? "evento" : "eventos"}
         </span>
       </div>
-      <EventosPortalList eventos={eventos} podeVerValor={podeVerValor} podeEditar={podeEditar} />
+      <EventosPortalList
+        eventos={eventos} podeVerValor={podeVerValor} podeEditar={podeEditar}
+        pizzaiolosConhecidos={equipe.pizzaiolos} garconsConhecidos={equipe.garcons}
+      />
     </div>
   );
 }
