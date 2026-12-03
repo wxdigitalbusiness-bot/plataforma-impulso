@@ -10,6 +10,7 @@ export default async function PortalEventosPage() {
   if (!session) redirect("/portal/login");
 
   const podeVerValor = session.role === "admin" || session.role === "atendente";
+  const podeEditar = session.role === "admin";
 
   const eventosRaw = await db.eventoContrato.findMany({
     where: { clienteId: session.clienteId },
@@ -43,7 +44,7 @@ export default async function PortalEventosPage() {
           {eventos.length} {eventos.length === 1 ? "evento" : "eventos"}
         </span>
       </div>
-      <EventosPortalList eventos={eventos} podeVerValor={podeVerValor} />
+      <EventosPortalList eventos={eventos} podeVerValor={podeVerValor} podeEditar={podeEditar} />
     </div>
   );
 }
