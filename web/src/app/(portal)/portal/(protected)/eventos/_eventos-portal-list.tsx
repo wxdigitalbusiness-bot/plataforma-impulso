@@ -7,8 +7,10 @@ import {
   criarEventoPortal, atualizarEventoPortal, excluirEventoPortal, atualizarStatusEventoPortal,
   type EventoInput, type ItemInput,
 } from "./_actions";
+import { EnderecoField, EnderecoView } from "@/components/eventos/endereco";
+import { NomesField, NomesView } from "@/components/eventos/nomes-field";
 
-type Item = { id: number; nomeItem: string; quantidade: number };
+type Item = { id: number; nomeItem: string };
 
 type Evento = {
   id: number;
@@ -25,6 +27,8 @@ type Evento = {
   restantePagoEm: string | null;
   status: string;
   observacoes: string | null;
+  pizzaiolos: string[];
+  garcons: string[];
   itens: Item[];
 };
 
@@ -35,7 +39,8 @@ function vazio(): EventoInput {
   return {
     nomeContratante: "", whatsapp: "", endereco: "",
     dataEvento: "", horaInicio: "", horaFim: "", qtdConvidados: null,
-    valorContrato: null, observacoes: "", itens: [{ nomeItem: "", quantidade: 1, observacao: "" }],
+    valorContrato: null, observacoes: "", pizzaiolos: [], garcons: [],
+    itens: [{ nomeItem: "", observacao: "" }],
   };
 }
 
@@ -92,9 +97,11 @@ export function EventosPortalList({
       qtdConvidados: e.qtdConvidados,
       valorContrato: e.valorContrato,
       observacoes: e.observacoes ?? "",
+      pizzaiolos: e.pizzaiolos,
+      garcons: e.garcons,
       itens: e.itens.length > 0
-        ? e.itens.map((i) => ({ nomeItem: i.nomeItem, quantidade: i.quantidade, observacao: "" }))
-        : [{ nomeItem: "", quantidade: 1, observacao: "" }],
+        ? e.itens.map((i) => ({ nomeItem: i.nomeItem, observacao: "" }))
+        : [{ nomeItem: "", observacao: "" }],
     });
     setErro(null);
   }
@@ -110,7 +117,7 @@ export function EventosPortalList({
   }
 
   function addItem() {
-    setForm((f) => f && { ...f, itens: [...f.itens, { nomeItem: "", quantidade: 1, observacao: "" }] });
+    setForm((f) => f && { ...f, itens: [...f.itens, { nomeItem: "", observacao: "" }] });
   }
 
   function removerItem(idx: number) {
@@ -174,7 +181,7 @@ export function EventosPortalList({
                   {e.horaInicio && ` · ${e.horaInicio}${e.horaFim ? `–${e.horaFim}` : ""}`}
                   {e.whatsapp && ` · ${e.whatsapp}`}
                 </p>
-                {e.endereco && <p className="mt-0.5 text-xs text-neutral-500">{e.endereco}</p>}
+                <EnderecoView endereco={e.endereco} />
               </div>
               {podeEditar && (
                 <div className="flex shrink-0 items-center gap-2">
@@ -241,10 +248,17 @@ export function EventosPortalList({
               <ul className="mt-2 flex flex-wrap gap-1.5">
                 {e.itens.map((i) => (
                   <li key={i.id} className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs text-neutral-700">
-                    {i.quantidade}× {i.nomeItem}
+                    {i.nomeItem}
                   </li>
                 ))}
               </ul>
+            )}
+
+            {(e.pizzaiolos.length > 0 || e.garcons.length > 0) && (
+              <div className="mt-2 space-y-0.5">
+                <NomesView label="Pizzaiolo(s)" nomes={e.pizzaiolos} />
+                <NomesView label="Garçom(ns)" nomes={e.garcons} />
+              </div>
             )}
 
             {e.observacoes && <p className="mt-2 text-xs text-neutral-500">{e.observacoes}</p>}
@@ -274,14 +288,7 @@ export function EventosPortalList({
                   className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-neutral-600">Endereço</label>
-                <input
-                  value={form.endereco}
-                  onChange={(ev) => setForm({ ...form, endereco: ev.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
-                />
-              </div>
+              <EnderecoField value={form.endereco} onChange={(v) => setForm({ ...form, endereco: v })} />
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-neutral-600">Data</label>
@@ -343,17 +350,26 @@ export function EventosPortalList({
                         placeholder="Ex: Pizza de calabresa"
                         className="flex-1 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm outline-none focus:border-violet-500"
                       />
-                      <input
-                        type="number" min="1"
-                        value={it.quantidade}
-                        onChange={(ev) => setItem(idx, { quantidade: parseInt(ev.target.value) || 1 })}
-                        className="w-16 rounded-lg border border-neutral-300 px-2 py-1.5 text-sm outline-none focus:border-violet-500"
-                      />
                       <button onClick={() => removerItem(idx)} className="px-2 text-neutral-400 hover:text-red-500">✕</button>
                     </div>
                   ))}
                 </div>
                 <button onClick={addItem} className="mt-2 text-xs text-violet-600 hover:underline">+ adicionar item</button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <NomesField
+                  label="Pizzaiolo(s)"
+                  placeholder="Nome do pizzaiolo"
+                  nomes={form.pizzaiolos}
+                  onChange={(nomes) => setForm({ ...form, pizzaiolos: nomes })}
+                />
+                <NomesField
+                  label="Garçom(ns)"
+                  placeholder="Nome do garçom"
+                  nomes={form.garcons}
+                  onChange={(nomes) => setForm({ ...form, garcons: nomes })}
+                />
               </div>
 
               <div>

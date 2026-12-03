@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 type Result = { ok: true } | { ok: false; erro: string };
 type ResultComId = { ok: true; id: number } | { ok: false; erro: string };
 
-export type ItemInput = { nomeItem: string; quantidade: number; observacao: string };
+export type ItemInput = { nomeItem: string; observacao: string };
 
 export type EventoInput = {
   nomeContratante: string;
@@ -19,13 +19,19 @@ export type EventoInput = {
   qtdConvidados: number | null;
   valorContrato: number | null;
   observacoes: string;
+  pizzaiolos: string[];
+  garcons: string[];
   itens: ItemInput[];
 };
 
 function limparItens(itens: ItemInput[]) {
   return itens
-    .map((i) => ({ nomeItem: i.nomeItem.trim(), quantidade: i.quantidade || 1, observacao: i.observacao.trim() || null }))
+    .map((i) => ({ nomeItem: i.nomeItem.trim(), observacao: i.observacao.trim() || null }))
     .filter((i) => i.nomeItem);
+}
+
+function limparNomes(nomes: string[]) {
+  return nomes.map((n) => n.trim()).filter(Boolean);
 }
 
 // Qualquer usuário do portal do cliente pode registrar quantas pessoas
@@ -89,6 +95,8 @@ export async function criarEventoPortal(input: EventoInput): Promise<ResultComId
       qtdConvidados: input.qtdConvidados,
       valorContrato: input.valorContrato,
       observacoes: input.observacoes.trim() || null,
+      pizzaiolos: limparNomes(input.pizzaiolos),
+      garcons: limparNomes(input.garcons),
       itens: { create: itens },
     },
   });
@@ -124,6 +132,8 @@ export async function atualizarEventoPortal(id: number, input: EventoInput): Pro
         qtdConvidados: input.qtdConvidados,
         valorContrato: input.valorContrato,
         observacoes: input.observacoes.trim() || null,
+        pizzaiolos: limparNomes(input.pizzaiolos),
+        garcons: limparNomes(input.garcons),
         itens: { create: itens },
       },
     }),
