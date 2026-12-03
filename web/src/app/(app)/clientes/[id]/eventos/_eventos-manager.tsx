@@ -63,8 +63,11 @@ function vazio(): EventoInput {
 }
 
 export function EventosManager({
-  clienteId, eventosIniciais, prefill,
-}: { clienteId: number; eventosIniciais: Evento[]; prefill: Prefill }) {
+  clienteId, eventosIniciais, prefill, pizzaiolosConhecidos, garconsConhecidos,
+}: {
+  clienteId: number; eventosIniciais: Evento[]; prefill: Prefill;
+  pizzaiolosConhecidos: string[]; garconsConhecidos: string[];
+}) {
   const router = useRouter();
   const [eventos, setEventos] = useState(eventosIniciais);
   const [editando, setEditando] = useState<Evento | null>(null);
@@ -336,12 +339,14 @@ export function EventosManager({
                   placeholder="Nome do pizzaiolo"
                   nomes={form.pizzaiolos}
                   onChange={(nomes) => setForm({ ...form, pizzaiolos: nomes })}
+                  sugestoes={pizzaiolosConhecidos}
                 />
                 <NomesField
                   label="Garçom(ns)"
                   placeholder="Nome do garçom"
                   nomes={form.garcons}
                   onChange={(nomes) => setForm({ ...form, garcons: nomes })}
+                  sugestoes={garconsConhecidos}
                 />
               </div>
 

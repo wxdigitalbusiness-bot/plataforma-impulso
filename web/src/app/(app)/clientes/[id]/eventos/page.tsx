@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { VisibilidadePortalToggle } from "../(perfil)/_visibilidade-toggle";
 import { EventosManager } from "./_eventos-manager";
+import { getNomesEquipe } from "@/lib/eventos-equipe";
 
 export const dynamic = "force-dynamic";
 
@@ -24,11 +25,14 @@ export default async function EventosPage({ params, searchParams }: Props) {
 
   const prefill = await searchParams;
 
-  const eventosRaw = await db.eventoContrato.findMany({
-    where: { clienteId },
-    orderBy: { dataEvento: "asc" },
-    include: { itens: true },
-  });
+  const [eventosRaw, equipe] = await Promise.all([
+    db.eventoContrato.findMany({
+      where: { clienteId },
+      orderBy: { dataEvento: "asc" },
+      include: { itens: true },
+    }),
+    getNomesEquipe(clienteId),
+  ]);
 
   const eventos = eventosRaw.map((e) => ({
     ...e,
@@ -54,6 +58,8 @@ export default async function EventosPage({ params, searchParams }: Props) {
       <EventosManager
         clienteId={clienteId}
         eventosIniciais={eventos}
+        pizzaiolosConhecidos={equipe.pizzaiolos}
+        garconsConhecidos={equipe.garcons}
         prefill={
           prefill.leadId
             ? { leadId: prefill.leadId, nome: prefill.nome ?? "", whatsapp: prefill.whatsapp ?? "" }
