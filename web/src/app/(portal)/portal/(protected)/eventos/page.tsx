@@ -33,7 +33,9 @@ export default async function PortalEventosPage() {
     restantePagoEm: e.restantePagoEm ? e.restantePagoEm.toISOString() : null,
     status: e.status,
     observacoes: e.observacoes,
-    itens: e.itens.map((i) => ({ id: i.id, nomeItem: i.nomeItem, quantidade: i.quantidade })),
+    pizzaiolos: e.pizzaiolos,
+    garcons: e.garcons,
+    itens: e.itens.map((i) => ({ id: i.id, nomeItem: i.nomeItem })),
   }));
 
   return (
