@@ -2,7 +2,13 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { atualizarConvidadosReal, marcarPagamentoPortal } from "./_actions";
+import {
+  atualizarConvidadosReal, marcarPagamentoPortal,
+  criarEventoPortal, atualizarEventoPortal, excluirEventoPortal, atualizarStatusEventoPortal,
+  type EventoInput, type ItemInput,
+} from "./_actions";
+
+type Item = { id: number; nomeItem: string; quantidade: number };
 
 type Evento = {
   id: number;
@@ -19,8 +25,19 @@ type Evento = {
   restantePagoEm: string | null;
   status: string;
   observacoes: string | null;
-  itens: { id: number; nomeItem: string; quantidade: number }[];
+  itens: Item[];
 };
+
+const STATUS_OPCOES = ["confirmado", "cancelado", "concluido"];
+const STATUS_LABEL: Record<string, string> = { confirmado: "Confirmado", cancelado: "Cancelado", concluido: "Concluído" };
+
+function vazio(): EventoInput {
+  return {
+    nomeContratante: "", whatsapp: "", endereco: "",
+    dataEvento: "", horaInicio: "", horaFim: "", qtdConvidados: null,
+    valorContrato: null, observacoes: "", itens: [{ nomeItem: "", quantidade: 1, observacao: "" }],
+  };
+}
 
 function fmtData(iso: string) {
   const d = new Date(iso);
@@ -34,10 +51,16 @@ function pagamentoInfo(e: Evento) {
   return { label: "Sinal pendente", cls: "bg-red-100 text-red-700" };
 }
 
-export function EventosPortalList({ eventos, podeVerValor }: { eventos: Evento[]; podeVerValor: boolean }) {
+export function EventosPortalList({
+  eventos, podeVerValor, podeEditar,
+}: { eventos: Evento[]; podeVerValor: boolean; podeEditar: boolean }) {
   const router = useRouter();
   const [editandoReal, setEditandoReal] = useState<number | null>(null);
   const [valorReal, setValorReal] = useState("");
+  const [editando, setEditando] = useState<Evento | null>(null);
+  const [form, setForm] = useState<EventoInput | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
 
   async function salvarReal(eventoId: number) {
     await atualizarConvidadosReal(eventoId, valorReal ? parseInt(valorReal) : null);
@@ -51,16 +74,91 @@ export function EventosPortalList({ eventos, podeVerValor }: { eventos: Evento[]
     router.refresh();
   }
 
-  if (eventos.length === 0) {
-    return (
-      <p className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-400">
-        Nenhum evento agendado ainda.
-      </p>
-    );
+  function abrirNovo() {
+    setEditando(null);
+    setForm(vazio());
+    setErro(null);
+  }
+
+  function abrirEdicao(e: Evento) {
+    setEditando(e);
+    setForm({
+      nomeContratante: e.nomeContratante,
+      whatsapp: e.whatsapp ?? "",
+      endereco: e.endereco ?? "",
+      dataEvento: e.dataEvento.slice(0, 10),
+      horaInicio: e.horaInicio ?? "",
+      horaFim: e.horaFim ?? "",
+      qtdConvidados: e.qtdConvidados,
+      valorContrato: e.valorContrato,
+      observacoes: e.observacoes ?? "",
+      itens: e.itens.length > 0
+        ? e.itens.map((i) => ({ nomeItem: i.nomeItem, quantidade: i.quantidade, observacao: "" }))
+        : [{ nomeItem: "", quantidade: 1, observacao: "" }],
+    });
+    setErro(null);
+  }
+
+  function fechar() {
+    setForm(null);
+    setEditando(null);
+    setErro(null);
+  }
+
+  function setItem(idx: number, patch: Partial<ItemInput>) {
+    setForm((f) => f && { ...f, itens: f.itens.map((it, i) => (i === idx ? { ...it, ...patch } : it)) });
+  }
+
+  function addItem() {
+    setForm((f) => f && { ...f, itens: [...f.itens, { nomeItem: "", quantidade: 1, observacao: "" }] });
+  }
+
+  function removerItem(idx: number) {
+    setForm((f) => f && { ...f, itens: f.itens.filter((_, i) => i !== idx) });
+  }
+
+  async function salvar() {
+    if (!form) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      const r = editando ? await atualizarEventoPortal(editando.id, form) : await criarEventoPortal(form);
+      if (!r.ok) { setErro(r.erro); return; }
+      fechar();
+      router.refresh();
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function mudarStatus(e: Evento, status: string) {
+    await atualizarStatusEventoPortal(e.id, status);
+    router.refresh();
+  }
+
+  async function excluir(e: Evento) {
+    if (!confirm(`Excluir o evento de "${e.nomeContratante}"? Não pode ser desfeito.`)) return;
+    await excluirEventoPortal(e.id);
+    router.refresh();
   }
 
   return (
     <div className="space-y-3">
+      {podeEditar && (
+        <button
+          onClick={abrirNovo}
+          className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700"
+        >
+          + Agendar evento
+        </button>
+      )}
+
+      {eventos.length === 0 && (
+        <p className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-400">
+          Nenhum evento agendado ainda.
+        </p>
+      )}
+
       {eventos.map((e) => {
         const pg = pagamentoInfo(e);
         return (
@@ -78,6 +176,19 @@ export function EventosPortalList({ eventos, podeVerValor }: { eventos: Evento[]
                 </p>
                 {e.endereco && <p className="mt-0.5 text-xs text-neutral-500">{e.endereco}</p>}
               </div>
+              {podeEditar && (
+                <div className="flex shrink-0 items-center gap-2">
+                  <select
+                    value={e.status}
+                    onChange={(ev) => mudarStatus(e, ev.target.value)}
+                    className="rounded-lg border border-neutral-200 px-2 py-1 text-xs"
+                  >
+                    {STATUS_OPCOES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+                  </select>
+                  <button onClick={() => abrirEdicao(e)} className="text-xs text-violet-600 hover:underline">Editar</button>
+                  <button onClick={() => excluir(e)} className="text-xs text-red-500 hover:underline">Excluir</button>
+                </div>
+              )}
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-neutral-600">
@@ -140,6 +251,139 @@ export function EventosPortalList({ eventos, podeVerValor }: { eventos: Evento[]
           </div>
         );
       })}
+
+      {form && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6">
+            <h2 className="mb-4 text-lg font-semibold">{editando ? "Editar evento" : "Agendar evento"}</h2>
+
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-neutral-600">Nome do contratante</label>
+                <input
+                  value={form.nomeContratante}
+                  onChange={(ev) => setForm({ ...form, nomeContratante: ev.target.value })}
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-neutral-600">WhatsApp</label>
+                <input
+                  value={form.whatsapp}
+                  onChange={(ev) => setForm({ ...form, whatsapp: ev.target.value })}
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-neutral-600">Endereço</label>
+                <input
+                  value={form.endereco}
+                  onChange={(ev) => setForm({ ...form, endereco: ev.target.value })}
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-neutral-600">Data</label>
+                  <input
+                    type="date"
+                    value={form.dataEvento}
+                    onChange={(ev) => setForm({ ...form, dataEvento: ev.target.value })}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-neutral-600">Início</label>
+                  <input
+                    type="time"
+                    value={form.horaInicio}
+                    onChange={(ev) => setForm({ ...form, horaInicio: ev.target.value })}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-neutral-600">Fim</label>
+                  <input
+                    type="time"
+                    value={form.horaFim}
+                    onChange={(ev) => setForm({ ...form, horaFim: ev.target.value })}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-neutral-600">Qtd. convidados</label>
+                  <input
+                    type="number" min="0"
+                    value={form.qtdConvidados ?? ""}
+                    onChange={(ev) => setForm({ ...form, qtdConvidados: ev.target.value ? parseInt(ev.target.value) : null })}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-neutral-600">Valor do contrato (R$)</label>
+                  <input
+                    type="number" step="0.01" min="0"
+                    value={form.valorContrato ?? ""}
+                    onChange={(ev) => setForm({ ...form, valorContrato: ev.target.value ? parseFloat(ev.target.value) : null })}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-neutral-600">Itens / cardápio</label>
+                <div className="space-y-2">
+                  {form.itens.map((it, idx) => (
+                    <div key={idx} className="flex gap-2">
+                      <input
+                        value={it.nomeItem}
+                        onChange={(ev) => setItem(idx, { nomeItem: ev.target.value })}
+                        placeholder="Ex: Pizza de calabresa"
+                        className="flex-1 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm outline-none focus:border-violet-500"
+                      />
+                      <input
+                        type="number" min="1"
+                        value={it.quantidade}
+                        onChange={(ev) => setItem(idx, { quantidade: parseInt(ev.target.value) || 1 })}
+                        className="w-16 rounded-lg border border-neutral-300 px-2 py-1.5 text-sm outline-none focus:border-violet-500"
+                      />
+                      <button onClick={() => removerItem(idx)} className="px-2 text-neutral-400 hover:text-red-500">✕</button>
+                    </div>
+                  ))}
+                </div>
+                <button onClick={addItem} className="mt-2 text-xs text-violet-600 hover:underline">+ adicionar item</button>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-neutral-600">Observações</label>
+                <textarea
+                  value={form.observacoes}
+                  onChange={(ev) => setForm({ ...form, observacoes: ev.target.value })}
+                  rows={2}
+                  className="w-full resize-none rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-violet-500"
+                />
+              </div>
+            </div>
+
+            {erro && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{erro}</p>}
+
+            <div className="mt-5 flex gap-2">
+              <button onClick={fechar} className="flex-1 rounded-lg border border-neutral-200 py-2 text-sm text-neutral-600 hover:bg-neutral-50">
+                Cancelar
+              </button>
+              <button
+                onClick={salvar}
+                disabled={salvando}
+                className="flex-1 rounded-lg bg-violet-600 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-50"
+              >
+                {salvando ? "Salvando…" : "Salvar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
