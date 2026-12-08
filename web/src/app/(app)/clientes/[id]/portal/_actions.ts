@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { gerarToken } from "@/lib/relatorios";
 import { enviarWhatsappPara } from "@/lib/cron-alert";
+import { normalizarTelefoneBR } from "@/lib/phone";
 
 const TOKEN_VALIDADE_DIAS = 3;
 
@@ -23,9 +24,8 @@ export async function convidarPortalUsuario(
   telefoneInput: string,
   role: "admin" | "operador" | "atendente" | "pizzaiolo" = "operador",
 ): Promise<Result> {
-  const telefoneDigits = telefoneInput.replace(/\D/g, "");
-  if (!telefoneDigits) return { ok: false, erro: "Informe o WhatsApp." };
-  const telefone = telefoneDigits.startsWith("55") ? telefoneDigits : `55${telefoneDigits}`;
+  const telefone = normalizarTelefoneBR(telefoneInput);
+  if (!telefone) return { ok: false, erro: "Informe o WhatsApp." };
 
   const cliente = await db.cliente.findUnique({ where: { id: clienteId }, select: { nome: true } });
   if (!cliente) return { ok: false, erro: "Cliente não encontrado." };

@@ -4,6 +4,7 @@
 // ao anúncio original sem precisar de pixel no site ou cookies.
 
 import crypto from "node:crypto";
+import { normalizarTelefoneBR } from "@/lib/phone";
 
 const GRAPH_API_VERSION = "v19.0";
 
@@ -27,11 +28,7 @@ function sha256(value: string): string {
 }
 
 // Normaliza telefone para E.164 sem "+" (padrão exigido pelo Meta)
-function normalizePhone(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
-  // Se não começa com código de país, assume Brasil (+55)
-  return digits.startsWith("55") ? digits : `55${digits}`;
-}
+const normalizePhone = normalizarTelefoneBR;
 
 export async function fireCapiEvent(input: CapiEventInput): Promise<CapiEventResult> {
   const {
