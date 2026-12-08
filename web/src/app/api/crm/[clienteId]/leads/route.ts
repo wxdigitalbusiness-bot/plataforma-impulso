@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { upsertCrmLead } from "@/lib/crm-lead";
+import { normalizarTelefoneBR } from "@/lib/phone";
 
 type LeadRow = {
   lead_id: string;
@@ -139,11 +140,10 @@ export async function POST(
 
   const body = await req.json().catch(() => null) as { nome?: string; whatsapp?: string; observacao?: string } | null;
   const nome = body?.nome?.trim();
-  const whatsappDigits = (body?.whatsapp ?? "").replace(/\D/g, "");
-  if (!nome || !whatsappDigits) {
+  const phone = normalizarTelefoneBR(body?.whatsapp ?? "");
+  if (!nome || !phone) {
     return NextResponse.json({ error: "Nome e WhatsApp são obrigatórios." }, { status: 400 });
   }
-  const phone = whatsappDigits.startsWith("55") ? whatsappDigits : `55${whatsappDigits}`;
 
   const { leadId, isNew } = await upsertCrmLead({
     phone,
