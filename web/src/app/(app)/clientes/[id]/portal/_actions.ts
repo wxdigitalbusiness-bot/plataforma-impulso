@@ -77,3 +77,10 @@ export async function togglePortalUsuario(id: number, clienteId: number, ativoAt
   `;
   revalidatePath(`/clientes/${clienteId}/portal`);
 }
+
+export async function excluirPortalUsuario(id: number, clienteId: number): Promise<void> {
+  await db.$executeRaw`
+    DELETE FROM portal_usuarios WHERE id = ${id} AND cliente_id = ${clienteId}
+  `;
+  revalidatePath(`/clientes/${clienteId}/portal`);
+}
