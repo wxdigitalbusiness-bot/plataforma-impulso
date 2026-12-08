@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { reenviarConvite, togglePortalUsuario } from "./_actions";
+import { reenviarConvite, togglePortalUsuario, excluirPortalUsuario } from "./_actions";
 
 type Props = {
   clienteId: number;
@@ -47,6 +47,14 @@ export function UsuarioRow({ clienteId, id, nome, email, telefone, ativo, criado
     });
   }
 
+  function onExcluir() {
+    if (!confirm(pendente ? "Excluir este convite pendente?" : "Excluir este usuário do portal?")) return;
+    startTransition(async () => {
+      await excluirPortalUsuario(id, clienteId);
+      router.refresh();
+    });
+  }
+
   return (
     <tr className="hover:bg-neutral-50">
       <td className="px-4 py-2.5 font-medium text-neutral-800">
@@ -83,6 +91,15 @@ export function UsuarioRow({ clienteId, id, nome, email, telefone, ativo, criado
             }`}
           >
             {ativo ? "Ativo" : "Inativo"}
+          </button>
+          <button
+            type="button"
+            onClick={onExcluir}
+            disabled={pending}
+            className="text-xs font-medium text-neutral-400 hover:text-red-600 disabled:opacity-60"
+            title="Excluir"
+          >
+            Excluir
           </button>
         </div>
         {erro && <p className="mt-1 text-right text-[11px] text-red-600">{erro}</p>}
