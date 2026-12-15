@@ -65,7 +65,11 @@ async function classificarLead(conversa: string, leadNome: string, etapas: Etapa
       "Você classifica leads de WhatsApp de uma empresa de festas de pizza, com base no histórico da conversa. " +
       "Use estritamente o significado de cada etapa do funil definido pelo dono do negócio:\n\n" +
       glossario +
-      "\n\nResponda sempre em português do Brasil, de forma objetiva.",
+      "\n\nIMPORTANTE: mensagens de divulgação genérica (campanhas promocionais tipo Black Friday/Black November, " +
+      "promoções de data comemorativa, textos automáticos de indisponibilidade) NÃO contam como orçamento enviado, " +
+      "mesmo que mencionem preços ou condições gerais. Só é orçamento enviado quando a equipe manda valores ou uma " +
+      "proposta específica para a necessidade deste lead (data, quantidade de convidados, tipo de serviço).\n\n" +
+      "Responda sempre em português do Brasil, de forma objetiva.",
     prompt:
       `Lead: ${leadNome}\n\nConversa:\n${conversa}\n\n` +
       `Escolha a fase mais adequada para esse lead dentre as etapas reais do CRM deste cliente, ` +
