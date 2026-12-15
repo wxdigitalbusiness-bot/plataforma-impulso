@@ -61,6 +61,7 @@ export default async function IaTestePage({ params }: Props) {
             key={s.id}
             id={s.id}
             clienteId={clienteId}
+            leadId={s.lead_id}
             leadNome={s.lead_nome ?? ""}
             faseAtual={s.fase_atual}
             faseSugerida={s.fase_sugerida}

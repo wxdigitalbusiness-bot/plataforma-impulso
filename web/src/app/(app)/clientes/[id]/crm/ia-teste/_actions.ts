@@ -23,3 +23,11 @@ export async function marcarSugestao(id: number, clienteId: number, correto: boo
   });
   revalidatePath(`/clientes/${clienteId}/crm/ia-teste`);
 }
+
+export async function desfazerSugestao(id: number, clienteId: number): Promise<void> {
+  await db.crmLeadIaSugestao.update({
+    where: { id },
+    data: { revisado: false, correto: null, anotacao: null },
+  });
+  revalidatePath(`/clientes/${clienteId}/crm/ia-teste`);
+}
