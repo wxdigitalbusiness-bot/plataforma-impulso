@@ -6,13 +6,14 @@ const TAMANHO_LOTE = 10;
 type MensagemRow = { de: string; conteudo: string | null; tipo: string };
 type LeadParaClassificar = { lead_id: string; lead_nome: string; fase: string };
 
-async function buscarEtapas(clienteId: number) {
-  const rows = await db.clienteCrmWebhook.findMany({
+type EtapaInfo = { etapaLabel: string; descricao: string | null };
+
+async function buscarEtapas(clienteId: number): Promise<EtapaInfo[]> {
+  return db.clienteCrmWebhook.findMany({
     where: { clienteId },
-    select: { etapaLabel: true },
+    select: { etapaLabel: true, descricao: true },
     distinct: ["etapaLabel"],
   });
-  return rows.map((r) => r.etapaLabel);
 }
 
 /** Fase que representa "lead novo, ainda sem triagem humana" — é o que o dono chama de "não classificado". */
@@ -49,11 +50,22 @@ async function buscarConversa(clientKey: string, leadId: string): Promise<string
 
 type SugestaoIA = { fase_sugerida: string; resumo: string; motivo: string };
 
-async function classificarLead(conversa: string, leadNome: string, etapasValidas: string[]): Promise<SugestaoIA> {
-  return classificarComClaude<SugestaoIA>({
+// Às vezes o modelo, mesmo com tool_choice forçado, devolve o tool_use sem todos os campos
+// "required" do schema — não é erro de rede nem de token, é inconsistência do próprio modelo.
+// Tenta de novo antes de desistir.
+async function classificarLead(conversa: string, leadNome: string, etapas: EtapaInfo[]): Promise<SugestaoIA> {
+  const etapasValidas = etapas.map((e) => e.etapaLabel);
+  const glossario = etapas
+    .filter((e) => e.descricao)
+    .map((e) => `- ${e.etapaLabel}: ${e.descricao}`)
+    .join("\n");
+
+  const opts = {
     system:
       "Você classifica leads de WhatsApp de uma empresa de festas de pizza, com base no histórico da conversa. " +
-      "Responda sempre em português do Brasil, de forma objetiva.",
+      "Use estritamente o significado de cada etapa do funil definido pelo dono do negócio:\n\n" +
+      glossario +
+      "\n\nResponda sempre em português do Brasil, de forma objetiva.",
     prompt:
       `Lead: ${leadNome}\n\nConversa:\n${conversa}\n\n` +
       `Escolha a fase mais adequada para esse lead dentre as etapas reais do CRM deste cliente, ` +
@@ -69,31 +81,45 @@ async function classificarLead(conversa: string, leadNome: string, etapasValidas
       },
       required: ["fase_sugerida", "resumo", "motivo"],
     },
-  });
+  };
+
+  for (let tentativa = 1; tentativa <= 2; tentativa++) {
+    const sugestao = await classificarComClaude<SugestaoIA>(opts);
+    if (sugestao.fase_sugerida && sugestao.resumo && sugestao.motivo) return sugestao;
+  }
+  throw new Error(`Claude não devolveu fase_sugerida/resumo/motivo completos para o lead "${leadNome}" após 2 tentativas.`);
 }
 
 export async function rodarLoteClassificacaoIA(clienteId: number): Promise<{ processados: number }> {
   const cliente = await db.cliente.findUnique({ where: { id: clienteId }, select: { n8nClientKey: true } });
   if (!cliente?.n8nClientKey) throw new Error("Cliente sem CRM configurado.");
 
-  const etapasValidas = await buscarEtapas(clienteId);
+  const etapas = await buscarEtapas(clienteId);
   const faseNovoLead = await buscarLabelNovoLead(clienteId);
   const leads = await buscarLeadsElegiveis(clienteId, cliente.n8nClientKey, faseNovoLead);
 
+  let processados = 0;
   for (const lead of leads) {
-    const conversa = await buscarConversa(cliente.n8nClientKey, lead.lead_id);
-    const sugestao = await classificarLead(conversa, lead.lead_nome, etapasValidas);
-    await db.crmLeadIaSugestao.create({
-      data: {
-        clienteId,
-        leadId: lead.lead_id,
-        faseAtual: lead.fase,
-        faseSugerida: sugestao.fase_sugerida,
-        resumo: sugestao.resumo,
-        motivo: sugestao.motivo,
-      },
-    });
+    try {
+      const conversa = await buscarConversa(cliente.n8nClientKey, lead.lead_id);
+      const sugestao = await classificarLead(conversa, lead.lead_nome, etapas);
+      await db.crmLeadIaSugestao.create({
+        data: {
+          clienteId,
+          leadId: lead.lead_id,
+          faseAtual: lead.fase,
+          faseSugerida: sugestao.fase_sugerida,
+          resumo: sugestao.resumo,
+          motivo: sugestao.motivo,
+        },
+      });
+      processados++;
+    } catch (e) {
+      // Um lead com falha (ex: Claude devolveu resposta incompleta) não derruba o lote inteiro —
+      // ele continua sem sugestão e é pego de novo na próxima vez que o lote rodar.
+      console.error(`Falha ao classificar lead ${lead.lead_id}:`, e);
+    }
   }
 
-  return { processados: leads.length };
+  return { processados };
 }

@@ -22,7 +22,7 @@ export async function classificarComClaude<T>(opts: {
     },
     body: JSON.stringify({
       model: ANTHROPIC_MODEL,
-      max_tokens: 1024,
+      max_tokens: 2048,
       system: opts.system,
       messages: [{ role: "user", content: opts.prompt }],
       tools: [{ name: opts.toolName, description: opts.toolDescription, input_schema: opts.inputSchema }],

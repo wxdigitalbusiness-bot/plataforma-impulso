@@ -187,6 +187,8 @@ model ClienteCrmWebhook {
   etapaLabel      String    @map("etapa_label")
   // true = etapa adicionada manualmente (extra); false = uma das 5 base
   ehExtra         Boolean   @default(false) @map("eh_extra")
+  // Explica pro dono/IA o que essa etapa significa no funil deste cliente
+  descricao       String?
   webhookPath     String    @map("webhook_path")
   webhookUrl      String    @map("webhook_url")
   n8nWorkflowId   String    @map("n8n_workflow_id")
