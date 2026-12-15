@@ -43,18 +43,22 @@ export default async function IaTestePage({ params }: Props) {
   const acertos = sugestoes.filter((s) => s.revisado && s.correto).length;
   const erros = sugestoes.filter((s) => s.revisado && s.correto === false).length;
 
-  const lista = sugestoes.map((s) => ({
-    id: s.id,
-    leadId: s.lead_id,
-    leadNome: s.lead_nome ?? "",
-    faseAtual: s.fase_atual,
-    faseSugerida: s.fase_sugerida,
-    resumo: s.resumo,
-    motivo: s.motivo,
-    revisado: s.revisado,
-    correto: s.correto,
-    anotacao: s.anotacao,
-  }));
+  // Acertos já foram movidos de verdade no CRM — somem daqui; só ficam
+  // pendentes (ainda não revisados) e erros (aguardando reclassificação).
+  const lista = sugestoes
+    .filter((s) => !(s.revisado && s.correto === true))
+    .map((s) => ({
+      id: s.id,
+      leadId: s.lead_id,
+      leadNome: s.lead_nome ?? "",
+      faseAtual: s.fase_atual,
+      faseSugerida: s.fase_sugerida,
+      resumo: s.resumo,
+      motivo: s.motivo,
+      revisado: s.revisado,
+      correto: s.correto,
+      anotacao: s.anotacao,
+    }));
 
   return (
     <div className="flex flex-col gap-4">
@@ -62,7 +66,7 @@ export default async function IaTestePage({ params }: Props) {
         <div>
           <h2 className="text-lg font-semibold text-neutral-900">Classificação por IA (teste)</h2>
           <p className="text-xs text-neutral-400">
-            {sugestoes.length} classificados · {pendentes} pendente(s) de revisão · {acertos} acerto(s) · {erros} erro(s)
+            {sugestoes.length} classificados no total · {pendentes} pendente(s) de revisão · {erros} erro(s) aguardando reclassificação · {acertos} já movido(s) no CRM
           </p>
         </div>
         <RodarLoteButton clienteId={clienteId} />
