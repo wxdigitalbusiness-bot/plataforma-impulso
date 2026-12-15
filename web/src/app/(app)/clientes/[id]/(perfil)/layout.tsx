@@ -21,6 +21,7 @@ export default async function PerfilClienteLayout({ children, params }: Props) {
       fotoUrl: true,
       tipoServico: true,
       ativo: true,
+      crmIaAtivo: true,
       crmWebhooks: { select: { id: true }, take: 1 },
     },
   });
@@ -34,6 +35,7 @@ export default async function PerfilClienteLayout({ children, params }: Props) {
     { href: base, label: "Visão Geral", exact: true },
     { href: dashboardHref, label: "Dashboard" },
     ...(hasCrm ? [{ href: `${base}/crm`, label: "CRM" }] : []),
+    ...(cliente.crmIaAtivo ? [{ href: `${base}/crm/ia-teste`, label: "IA (teste)" }] : []),
     { href: `${base}/eventos`, label: "Eventos" },
     { href: `${base}/relatorios`, label: "Relatórios" },
     ...(hasCrm ? [{ href: `${base}/resultados`, label: "Resultados" }] : []),
