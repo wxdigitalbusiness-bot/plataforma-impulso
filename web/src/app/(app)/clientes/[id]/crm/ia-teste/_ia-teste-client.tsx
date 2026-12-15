@@ -247,7 +247,7 @@ export function IaTesteList({ clienteId, sugestoes }: { clienteId: number; suges
 
   return (
     <div className="flex items-start gap-4">
-      <ul className="flex w-72 shrink-0 flex-col gap-2">
+      <ul className="flex h-[600px] w-72 shrink-0 flex-col gap-2 overflow-y-auto">
         {sugestoes.map((s) => (
           <li key={s.id}>
             <SugestaoCardMini s={s} isSelected={s.id === selectedId} onClick={() => setSelectedId(s.id)} />
