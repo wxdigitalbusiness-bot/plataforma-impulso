@@ -59,6 +59,9 @@ model Cliente {
   portalMostrarFaturamento Boolean @default(false) @map("portal_mostrar_faturamento")
   portalMostrarEventos     Boolean @default(false) @map("portal_mostrar_eventos")
 
+  // true = mostra a aba de teste de classificação de leads por IA (fase experimental)
+  crmIaAtivo      Boolean @default(false) @map("crm_ia_ativo")
+
   contas          ClienteAtivo[]
   relatorios      RelatorioPublico[]
   crmWebhooks     ClienteCrmWebhook[]
@@ -66,8 +69,28 @@ model Cliente {
   faturas         ClienteFatura[]
   linkPages       LinkPage[]
   eventos         EventoContrato[]
+  sugestoesIa     CrmLeadIaSugestao[]
 
   @@map("clientes")
+}
+
+/** Sugestão de classificação de lead gerada por IA (fase de teste, revisão manual). */
+model CrmLeadIaSugestao {
+  id            Int      @id @default(autoincrement())
+  leadId        String   @map("lead_id")
+  clienteId     Int      @map("cliente_id")
+  cliente       Cliente  @relation(fields: [clienteId], references: [id])
+  faseAtual     String   @map("fase_atual")
+  faseSugerida  String   @map("fase_sugerida")
+  resumo        String
+  motivo        String
+  revisado      Boolean  @default(false)
+  correto       Boolean?
+  anotacao      String?
+  criadoEm      DateTime @default(now()) @map("criado_em") @db.Timestamptz()
+
+  @@unique([clienteId, leadId])
+  @@map("crm_lead_ia_sugestoes")
 }
 
 /** Contrato de evento (ex: buffet/festa) com data marcada, pagamento em sinal + restante. */
