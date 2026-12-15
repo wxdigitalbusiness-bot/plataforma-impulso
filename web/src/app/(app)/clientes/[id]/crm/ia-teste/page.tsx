@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { RodarLoteButton, SugestaoRow } from "./_ia-teste-client";
+import { RodarLoteButton, IaTesteList } from "./_ia-teste-client";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +43,19 @@ export default async function IaTestePage({ params }: Props) {
   const acertos = sugestoes.filter((s) => s.revisado && s.correto).length;
   const erros = sugestoes.filter((s) => s.revisado && s.correto === false).length;
 
+  const lista = sugestoes.map((s) => ({
+    id: s.id,
+    leadId: s.lead_id,
+    leadNome: s.lead_nome ?? "",
+    faseAtual: s.fase_atual,
+    faseSugerida: s.fase_sugerida,
+    resumo: s.resumo,
+    motivo: s.motivo,
+    revisado: s.revisado,
+    correto: s.correto,
+    anotacao: s.anotacao,
+  }));
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
@@ -55,27 +68,7 @@ export default async function IaTestePage({ params }: Props) {
         <RodarLoteButton clienteId={clienteId} />
       </div>
 
-      <ul className="flex flex-col gap-2">
-        {sugestoes.map((s) => (
-          <SugestaoRow
-            key={s.id}
-            id={s.id}
-            clienteId={clienteId}
-            leadId={s.lead_id}
-            leadNome={s.lead_nome ?? ""}
-            faseAtual={s.fase_atual}
-            faseSugerida={s.fase_sugerida}
-            resumo={s.resumo}
-            motivo={s.motivo}
-            revisado={s.revisado}
-            correto={s.correto}
-            anotacao={s.anotacao}
-          />
-        ))}
-        {sugestoes.length === 0 && (
-          <p className="text-sm text-neutral-400">Nenhuma classificação ainda. Clique em &quot;Rodar lote de 10&quot;.</p>
-        )}
-      </ul>
+      <IaTesteList clienteId={clienteId} sugestoes={lista} />
     </div>
   );
 }
