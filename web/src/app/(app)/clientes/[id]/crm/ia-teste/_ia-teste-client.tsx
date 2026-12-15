@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { rodarLote, marcarSugestao, desfazerSugestao } from "./_actions";
 import { MsgBubble } from "@/components/crm/msg-bubble";
@@ -35,69 +35,8 @@ export function RodarLoteButton({ clienteId }: { clienteId: number }) {
   );
 }
 
-type MensagemCrm = {
-  id: string;
-  de: "lead" | "atendente";
-  tipo: string;
-  conteudo: string | null;
-  media_url: string | null;
-  recebida_em: string;
-};
-
-function ConversaInline({ clienteId, leadId }: { clienteId: number; leadId: string }) {
-  const [aberta, setAberta] = useState(false);
-  const [carregando, setCarregando] = useState(false);
-  const [mensagens, setMensagens] = useState<MensagemCrm[] | null>(null);
-
-  async function toggle() {
-    if (aberta) { setAberta(false); return; }
-    setAberta(true);
-    if (mensagens === null) {
-      setCarregando(true);
-      try {
-        const res = await fetch(`/api/crm/${clienteId}/leads/${leadId}/mensagens`);
-        const data = await res.json() as { mensagens: MensagemCrm[] };
-        setMensagens(data.mensagens ?? []);
-      } finally {
-        setCarregando(false);
-      }
-    }
-  }
-
-  return (
-    <div className="mt-2">
-      <button type="button" onClick={toggle} className="text-xs font-medium text-violet-600 hover:underline">
-        {aberta ? "Ocultar conversa" : "Ver conversa"}
-      </button>
-      {aberta && (
-        <div className="mt-2 max-h-72 space-y-2 overflow-y-auto rounded-lg border border-neutral-100 bg-neutral-50 p-3">
-          {carregando ? (
-            <p className="text-xs text-neutral-400">Carregando...</p>
-          ) : mensagens && mensagens.length > 0 ? (
-            mensagens.map((m) => (
-              <MsgBubble
-                key={m.id}
-                de={m.de}
-                tipo={m.tipo}
-                conteudo={m.conteudo}
-                mediaUrl={m.media_url}
-                recebidaEm={new Date(m.recebida_em)}
-                clienteId={clienteId}
-                msgId={m.id}
-              />
-            ))
-          ) : (
-            <p className="text-xs text-neutral-400">Nenhuma mensagem registrada.</p>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-type Props = {
+export type Sugestao = {
   id: number;
-  clienteId: number;
   leadId: string;
   leadNome: string;
   faseAtual: string;
@@ -109,90 +48,219 @@ type Props = {
   anotacao: string | null;
 };
 
-export function SugestaoRow({ id, clienteId, leadId, leadNome, faseAtual, faseSugerida, resumo, motivo, revisado, correto, anotacao }: Props) {
-  const router = useRouter();
+type MensagemCrm = {
+  id: string;
+  de: "lead" | "atendente";
+  tipo: string;
+  conteudo: string | null;
+  media_url: string | null;
+  recebida_em: string;
+};
+
+function StatusDot({ revisado, correto }: { revisado: boolean; correto: boolean | null }) {
+  const cor = !revisado ? "bg-amber-400" : correto ? "bg-green-500" : "bg-red-500";
+  const titulo = !revisado ? "Pendente" : correto ? "Acertou" : "Errou";
+  return <span title={titulo} className={`h-2 w-2 shrink-0 rounded-full ${cor}`} />;
+}
+
+function SugestaoCardMini({ s, isSelected, onClick }: { s: Sugestao; isSelected: boolean; onClick: () => void }) {
+  const mudouFase = s.faseAtual !== s.faseSugerida;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`w-full rounded-xl border p-3 text-left transition-all ${
+        isSelected ? "border-violet-300 bg-violet-50 shadow-sm" : "border-neutral-200 bg-white hover:border-neutral-300 hover:shadow-sm"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 flex-1 truncate text-sm font-semibold text-neutral-900">{s.leadNome || "(sem nome)"}</p>
+        <StatusDot revisado={s.revisado} correto={s.correto} />
+      </div>
+      <p className="mt-1 truncate text-[11px] text-neutral-400">
+        {s.faseAtual}
+        {mudouFase && ` → ${s.faseSugerida}`}
+      </p>
+    </button>
+  );
+}
+
+function ConversaScroll({ clienteId, leadId }: { clienteId: number; leadId: string }) {
+  const [carregando, setCarregando] = useState(true);
+  const [mensagens, setMensagens] = useState<MensagemCrm[] | null>(null);
+
+  useEffect(() => {
+    let cancelado = false;
+    setCarregando(true);
+    fetch(`/api/crm/${clienteId}/leads/${leadId}/mensagens`)
+      .then((res) => res.json())
+      .then((data: { mensagens: MensagemCrm[] }) => {
+        if (!cancelado) setMensagens(data.mensagens ?? []);
+      })
+      .finally(() => {
+        if (!cancelado) setCarregando(false);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [clienteId, leadId]);
+
+  return (
+    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-neutral-50 p-3">
+      {carregando ? (
+        <p className="text-xs text-neutral-400">Carregando...</p>
+      ) : mensagens && mensagens.length > 0 ? (
+        mensagens.map((m) => (
+          <MsgBubble
+            key={m.id}
+            de={m.de}
+            tipo={m.tipo}
+            conteudo={m.conteudo}
+            mediaUrl={m.media_url}
+            recebidaEm={new Date(m.recebida_em)}
+            clienteId={clienteId}
+            msgId={m.id}
+          />
+        ))
+      ) : (
+        <p className="text-xs text-neutral-400">Nenhuma mensagem registrada.</p>
+      )}
+    </div>
+  );
+}
+
+function SugestaoDetail({
+  clienteId,
+  s,
+  onAvaliado,
+  onDesfeito,
+}: {
+  clienteId: number;
+  s: Sugestao;
+  onAvaliado: () => void;
+  onDesfeito: () => void;
+}) {
   const [pending, startTransition] = useTransition();
   const [anotando, setAnotando] = useState(false);
   const [texto, setTexto] = useState("");
-  const mudouFase = faseAtual !== faseSugerida;
+  const mudouFase = s.faseAtual !== s.faseSugerida;
 
   function avaliar(ok: boolean, nota: string) {
     startTransition(async () => {
-      await marcarSugestao(id, clienteId, ok, nota);
+      await marcarSugestao(s.id, clienteId, ok, nota);
       setAnotando(false);
       setTexto("");
-      router.refresh();
+      onAvaliado();
     });
   }
 
   function desfazer() {
     startTransition(async () => {
-      await desfazerSugestao(id, clienteId);
-      router.refresh();
+      await desfazerSugestao(s.id, clienteId);
+      onDesfeito();
     });
   }
 
   return (
-    <li className="rounded-lg border border-neutral-200 p-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="font-medium text-neutral-800">{leadNome || "(sem nome)"}</p>
-          <p className="mt-1 text-sm text-neutral-600">{resumo}</p>
-          <p className="mt-1 text-xs text-neutral-400">Motivo: {motivo}</p>
-          <p className="mt-2 text-xs">
-            <span className="text-neutral-400">{faseAtual}</span>
-            {mudouFase && (
-              <>
-                {" → "}
-                <span className="font-medium text-violet-600">{faseSugerida}</span>
-              </>
-            )}
-            {!mudouFase && <span className="ml-1 text-neutral-400">(sem mudança sugerida)</span>}
-          </p>
-          <ConversaInline clienteId={clienteId} leadId={leadId} />
-        </div>
-        <div className="shrink-0 text-right">
-          {revisado ? (
-            <div className="flex flex-col items-end gap-1">
-              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${correto ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
-                {correto ? "✅ acertou" : "❌ errou"}
-              </span>
-              {anotacao && <p className="max-w-56 text-right text-xs text-neutral-400">{anotacao}</p>}
-              <button type="button" disabled={pending} onClick={desfazer} className="text-[11px] text-neutral-400 hover:text-neutral-600 hover:underline">
-                Desfazer
-              </button>
-            </div>
-          ) : anotando ? (
-            <div className="flex w-56 flex-col items-end gap-1">
-              <textarea
-                value={texto}
-                onChange={(e) => setTexto(e.target.value)}
-                placeholder="O que era esperado? (pode ditar)"
-                rows={3}
-                autoFocus
-                className="w-full resize-none rounded border border-neutral-300 px-2 py-1 text-xs outline-none focus:border-red-400"
-              />
-              <div className="flex gap-2">
-                <button type="button" disabled={pending} onClick={() => setAnotando(false)} className="text-xs text-neutral-400 hover:underline">
-                  Cancelar
-                </button>
-                <button type="button" disabled={pending} onClick={() => avaliar(false, texto)} className="text-xs font-medium text-red-600 hover:underline">
-                  Confirmar erro
-                </button>
-              </div>
-            </div>
+    <div className="flex h-[600px] flex-col rounded-xl border border-neutral-200 bg-white">
+      <div className="shrink-0 border-b border-neutral-100 p-4">
+        <p className="font-medium text-neutral-800">{s.leadNome || "(sem nome)"}</p>
+        <p className="mt-1 text-sm text-neutral-600">{s.resumo}</p>
+        <p className="mt-1 text-xs text-neutral-400">Motivo: {s.motivo}</p>
+        <p className="mt-2 text-xs">
+          <span className="text-neutral-400">{s.faseAtual}</span>
+          {mudouFase ? (
+            <>
+              {" → "}
+              <span className="font-medium text-violet-600">{s.faseSugerida}</span>
+            </>
           ) : (
-            <div className="flex gap-2">
-              <button type="button" disabled={pending} onClick={() => avaliar(true, "")} className="rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-medium text-green-700 hover:bg-green-100">
-                ✅ acertou
+            <span className="ml-1 text-neutral-400">(sem mudança sugerida)</span>
+          )}
+        </p>
+      </div>
+
+      <ConversaScroll key={s.leadId} clienteId={clienteId} leadId={s.leadId} />
+
+      <div className="shrink-0 border-t border-neutral-100 p-4">
+        {s.revisado ? (
+          <div className="flex items-center justify-between gap-3">
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.correto ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
+              {s.correto ? "✅ acertou" : "❌ errou"}
+            </span>
+            {s.anotacao && <p className="flex-1 text-xs text-neutral-400">{s.anotacao}</p>}
+            <button type="button" disabled={pending} onClick={desfazer} className="shrink-0 text-xs text-neutral-400 hover:text-neutral-600 hover:underline">
+              Desfazer
+            </button>
+          </div>
+        ) : anotando ? (
+          <div className="flex flex-col gap-2">
+            <textarea
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              placeholder="O que era esperado? (pode ditar)"
+              rows={3}
+              autoFocus
+              className="w-full resize-none rounded border border-neutral-300 px-2 py-1 text-sm outline-none focus:border-red-400"
+            />
+            <div className="flex justify-end gap-3">
+              <button type="button" disabled={pending} onClick={() => setAnotando(false)} className="text-xs text-neutral-400 hover:underline">
+                Cancelar
               </button>
-              <button type="button" disabled={pending} onClick={() => setAnotando(true)} className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-600 hover:bg-red-100">
-                ❌ errou
+              <button type="button" disabled={pending} onClick={() => avaliar(false, texto)} className="text-xs font-medium text-red-600 hover:underline">
+                Confirmar erro
               </button>
             </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={pending} onClick={() => avaliar(true, "")} className="rounded-full bg-green-50 px-3 py-1 text-xs font-medium text-green-700 hover:bg-green-100">
+              ✅ acertou
+            </button>
+            <button type="button" disabled={pending} onClick={() => setAnotando(true)} className="rounded-full bg-red-50 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-100">
+              ❌ errou
+            </button>
+          </div>
+        )}
       </div>
-    </li>
+    </div>
+  );
+}
+
+export function IaTesteList({ clienteId, sugestoes }: { clienteId: number; sugestoes: Sugestao[] }) {
+  const router = useRouter();
+  const [selectedId, setSelectedId] = useState<number | null>(
+    sugestoes.find((s) => !s.revisado)?.id ?? sugestoes[0]?.id ?? null
+  );
+  const selected = sugestoes.find((s) => s.id === selectedId) ?? null;
+
+  function onAvaliado(currentId: number) {
+    const idx = sugestoes.findIndex((s) => s.id === currentId);
+    const proximo = sugestoes.slice(idx + 1).find((s) => !s.revisado) ?? sugestoes.find((s) => !s.revisado && s.id !== currentId);
+    if (proximo) setSelectedId(proximo.id);
+    router.refresh();
+  }
+
+  if (sugestoes.length === 0) {
+    return <p className="text-sm text-neutral-400">Nenhuma classificação ainda. Clique em &quot;Rodar lote de 10&quot;.</p>;
+  }
+
+  return (
+    <div className="flex items-start gap-4">
+      <ul className="flex w-72 shrink-0 flex-col gap-2">
+        {sugestoes.map((s) => (
+          <li key={s.id}>
+            <SugestaoCardMini s={s} isSelected={s.id === selectedId} onClick={() => setSelectedId(s.id)} />
+          </li>
+        ))}
+      </ul>
+      <div className="min-w-0 flex-1">
+        {selected ? (
+          <SugestaoDetail clienteId={clienteId} s={selected} onAvaliado={() => onAvaliado(selected.id)} onDesfeito={() => router.refresh()} />
+        ) : (
+          <p className="text-sm text-neutral-400">Selecione um lead na lista.</p>
+        )}
+      </div>
+    </div>
   );
 }
