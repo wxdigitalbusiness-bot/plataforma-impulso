@@ -69,7 +69,9 @@ async function classificarLead(conversa: string, leadNome: string, etapas: Etapa
       "promoções de data comemorativa, textos automáticos de indisponibilidade) NÃO contam como orçamento enviado, " +
       "mesmo que mencionem preços ou condições gerais. Só é orçamento enviado quando a equipe manda valores ou uma " +
       "proposta específica para a necessidade deste lead (data, quantidade de convidados, tipo de serviço).\n\n" +
-      "Responda sempre em português do Brasil, de forma objetiva.",
+      "Responda sempre em português do Brasil, de forma objetiva. Preencha cada campo do formulário apenas com " +
+      "texto simples: nunca use tags XML, markdown de parâmetro (ex: <parameter>) ou qualquer sintaxe de " +
+      "function-calling dentro do valor de um campo.",
     prompt:
       `Lead: ${leadNome}\n\nConversa:\n${conversa}\n\n` +
       `Escolha a fase mais adequada para esse lead dentre as etapas reais do CRM deste cliente, ` +
@@ -87,11 +89,12 @@ async function classificarLead(conversa: string, leadNome: string, etapas: Etapa
     },
   };
 
-  for (let tentativa = 1; tentativa <= 2; tentativa++) {
+  const MAX_TENTATIVAS = 3;
+  for (let tentativa = 1; tentativa <= MAX_TENTATIVAS; tentativa++) {
     const sugestao = await classificarComClaude<SugestaoIA>(opts);
     if (sugestao.fase_sugerida && sugestao.resumo && sugestao.motivo) return sugestao;
   }
-  throw new Error(`Claude não devolveu fase_sugerida/resumo/motivo completos para o lead "${leadNome}" após 2 tentativas.`);
+  throw new Error(`Claude não devolveu fase_sugerida/resumo/motivo completos para o lead "${leadNome}" após ${MAX_TENTATIVAS} tentativas.`);
 }
 
 export async function rodarLoteClassificacaoIA(clienteId: number): Promise<{ processados: number }> {
