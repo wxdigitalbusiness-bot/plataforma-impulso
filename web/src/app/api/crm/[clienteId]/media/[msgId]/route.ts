@@ -8,13 +8,20 @@ import { EVOLUTION_API_URL, evoHeaders } from "@/lib/whatsapp-sessions";
 
 type Params = { clienteId: string; msgId: string };
 
+// Erros aqui nunca devem usar status 502/503/504: o proxy do EasyPanel intercepta
+// esses códigos e troca o corpo pela página genérica "Service is not reachable",
+// escondendo a mensagem real. Por isso toda falha abaixo usa 404 com texto simples.
+function erroTexto(msg: string, status = 404) {
+  return new NextResponse(msg, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+}
+
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<Params> }
 ) {
   const { clienteId, msgId } = await params;
   const id = parseInt(clienteId, 10);
-  if (isNaN(id)) return NextResponse.json({ error: "ID inválido" }, { status: 400 });
+  if (isNaN(id)) return erroTexto("ID inválido", 400);
 
   const cliente = await db.cliente.findUnique({
     where: { id },
@@ -22,7 +29,7 @@ export async function GET(
   });
 
   if (!cliente?.n8nClientKey || !cliente.evolutionInstance) {
-    return NextResponse.json({ error: "Cliente não encontrado" }, { status: 404 });
+    return erroTexto("Cliente não encontrado");
   }
 
   type MsgRow = { evolution_msg_id: string | null; lead_id: string; de: string };
@@ -35,7 +42,7 @@ export async function GET(
 
   const msg = rows[0];
   if (!msg?.evolution_msg_id) {
-    return NextResponse.json({ error: "Mensagem não encontrada" }, { status: 404 });
+    return erroTexto("Mensagem não encontrada");
   }
 
   const fromMe = msg.de === "atendente";
@@ -56,13 +63,19 @@ export async function GET(
   );
 
   if (!evoRes.ok) {
-    return NextResponse.json({ error: "Falha ao buscar mídia na Evolution" }, { status: 502 });
+    const corpo = await evoRes.text().catch(() => "");
+    const expirou = corpo.includes("Failed to fetch stream");
+    return erroTexto(
+      expirou
+        ? "Mídia expirada: o WhatsApp só mantém o arquivo disponível por um tempo limitado e ele não existe mais."
+        : "Falha ao buscar mídia na Evolution API."
+    );
   }
 
   const data = await evoRes.json() as { base64?: string; mimetype?: string };
 
   if (!data.base64) {
-    return NextResponse.json({ error: "Mídia não disponível" }, { status: 404 });
+    return erroTexto("Mídia não disponível.");
   }
 
   const buffer = Buffer.from(data.base64, "base64");

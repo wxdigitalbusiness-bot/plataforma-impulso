@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 type Props = {
   de: "lead" | "atendente";
   tipo: string;
@@ -14,9 +16,18 @@ function formatHora(d: Date) {
   return new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(new Date(d));
 }
 
+function MidiaIndisponivel() {
+  return (
+    <p className="mb-1 text-xs italic opacity-75">
+      ⚠️ Mídia expirada no WhatsApp, não está mais disponível.
+    </p>
+  );
+}
+
 export function MsgBubble({ de, tipo, conteudo, recebidaEm, clienteId, msgId }: Props) {
   const isAtendente = de === "atendente";
   const proxyUrl = `/api/crm/${clienteId}/media/${msgId}`;
+  const [midiaIndisponivel, setMidiaIndisponivel] = useState(false);
 
   const bubbleCls = `max-w-[75%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
     isAtendente
@@ -31,24 +42,46 @@ export function MsgBubble({ de, tipo, conteudo, recebidaEm, clienteId, msgId }: 
       <div className={bubbleCls}>
 
         {/* Imagem */}
-        {tipo === "image" && (
+        {tipo === "image" && (midiaIndisponivel ? (
+          <MidiaIndisponivel />
+        ) : (
           <a href={proxyUrl} target="_blank" rel="noopener noreferrer">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={proxyUrl} alt="imagem" className="mb-1.5 max-h-56 w-auto rounded-lg object-cover" />
+            <img
+              src={proxyUrl}
+              alt="imagem"
+              className="mb-1.5 max-h-56 w-auto rounded-lg object-cover"
+              onError={() => setMidiaIndisponivel(true)}
+            />
           </a>
-        )}
+        ))}
 
         {/* Vídeo */}
-        {tipo === "video" && (
-          <video controls className="mb-1.5 max-h-56 w-full rounded-lg" preload="metadata">
+        {tipo === "video" && (midiaIndisponivel ? (
+          <MidiaIndisponivel />
+        ) : (
+          <video
+            controls
+            className="mb-1.5 max-h-56 w-full rounded-lg"
+            preload="metadata"
+            onError={() => setMidiaIndisponivel(true)}
+          >
             <source src={proxyUrl} />
           </video>
-        )}
+        ))}
 
         {/* Áudio */}
-        {tipo === "audio" && (
-          <audio controls className="mb-1 w-full min-w-[200px]" preload="none" src={proxyUrl} />
-        )}
+        {tipo === "audio" && (midiaIndisponivel ? (
+          <MidiaIndisponivel />
+        ) : (
+          <audio
+            controls
+            className="mb-1 w-full min-w-[200px]"
+            preload="none"
+            src={proxyUrl}
+            onError={() => setMidiaIndisponivel(true)}
+          />
+        ))}
 
         {/* Documento */}
         {tipo === "document" && (
@@ -68,10 +101,17 @@ export function MsgBubble({ de, tipo, conteudo, recebidaEm, clienteId, msgId }: 
         )}
 
         {/* Sticker */}
-        {tipo === "sticker" && (
+        {tipo === "sticker" && (midiaIndisponivel ? (
+          <MidiaIndisponivel />
+        ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={proxyUrl} alt="sticker" className="mb-1 h-24 w-24 object-contain" />
-        )}
+          <img
+            src={proxyUrl}
+            alt="sticker"
+            className="mb-1 h-24 w-24 object-contain"
+            onError={() => setMidiaIndisponivel(true)}
+          />
+        ))}
 
         {/* Legenda / texto */}
         {(tipo === "text" || (["image", "video"].includes(tipo) && conteudo)) && conteudo && (
