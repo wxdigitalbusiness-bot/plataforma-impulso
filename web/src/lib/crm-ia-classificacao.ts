@@ -1,9 +1,10 @@
 import { db } from "@/lib/db";
 import { classificarComClaude } from "@/lib/claude";
+import { transcreverAudiosDoLead } from "@/lib/transcricao-audio";
 
 const TAMANHO_LOTE = 10;
 
-type MensagemRow = { de: string; conteudo: string | null; tipo: string };
+type MensagemRow = { de: string; conteudo: string | null; tipo: string; transcricao: string | null };
 type LeadParaClassificar = { lead_id: string; lead_nome: string; fase: string };
 
 type EtapaInfo = { etapaLabel: string; descricao: string | null };
@@ -38,13 +39,16 @@ async function buscarLeadsElegiveis(clienteId: number, clientKey: string, faseNo
 
 async function buscarConversa(clientKey: string, leadId: string): Promise<string> {
   const msgs = await db.$queryRaw<MensagemRow[]>`
-    SELECT de, conteudo, tipo FROM crm_mensagens
+    SELECT de, conteudo, tipo, transcricao FROM crm_mensagens
     WHERE lower(client_key) = lower(${clientKey}) AND lead_id = ${leadId}
     ORDER BY recebida_em ASC
   `;
   if (msgs.length === 0) return "(sem mensagens registradas)";
   return msgs
-    .map((m) => `${m.de}: ${m.conteudo ?? `[${m.tipo}]`}`)
+    .map((m) => {
+      const texto = m.conteudo ?? (m.tipo === "audio" ? m.transcricao : null);
+      return `${m.de}: ${texto ?? `[${m.tipo}]`}`;
+    })
     .join("\n");
 }
 
@@ -98,7 +102,7 @@ async function classificarLead(conversa: string, leadNome: string, etapas: Etapa
 }
 
 export async function rodarLoteClassificacaoIA(clienteId: number): Promise<{ processados: number }> {
-  const cliente = await db.cliente.findUnique({ where: { id: clienteId }, select: { n8nClientKey: true } });
+  const cliente = await db.cliente.findUnique({ where: { id: clienteId }, select: { n8nClientKey: true, evolutionInstance: true } });
   if (!cliente?.n8nClientKey) throw new Error("Cliente sem CRM configurado.");
 
   const etapas = await buscarEtapas(clienteId);
@@ -108,6 +112,12 @@ export async function rodarLoteClassificacaoIA(clienteId: number): Promise<{ pro
   let processados = 0;
   for (const lead of leads) {
     try {
+      if (cliente.evolutionInstance) {
+        // Falha ao transcrever não impede a classificação — ela só cai de volta pro "[audio]".
+        await transcreverAudiosDoLead(cliente.n8nClientKey, lead.lead_id, cliente.evolutionInstance).catch((e) =>
+          console.error(`Falha ao transcrever áudios do lead ${lead.lead_id}:`, e)
+        );
+      }
       const conversa = await buscarConversa(cliente.n8nClientKey, lead.lead_id);
       const sugestao = await classificarLead(conversa, lead.lead_nome, etapas);
       await db.crmLeadIaSugestao.create({

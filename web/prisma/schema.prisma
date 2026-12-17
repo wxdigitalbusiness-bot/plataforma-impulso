@@ -440,6 +440,8 @@ model CrmMensagem {
   tipo           String    @default("text")
   conteudo       String?
   mediaUrl       String?   @map("media_url")
+  // Texto transcrito pra mensagens de áudio (preenchido sob demanda, ver src/lib/transcricao-audio.ts)
+  transcricao    String?
   // ID único da mensagem na Evolution API — evita duplicatas
   evolutionMsgId String?   @unique @map("evolution_msg_id")
   recebidaEm     DateTime  @default(now()) @map("recebida_em") @db.Timestamptz()
