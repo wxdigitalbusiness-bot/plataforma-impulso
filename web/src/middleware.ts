@@ -32,6 +32,7 @@ const PUBLIC_PREFIXES = [
   "/api/webhooks/",
   "/api/crm/",
   "/api/cron/",
+  "/api/externo/", // protegidas por x-api-key dentro de cada rota
   "/_next/static",
   "/_next/image",
   "/r/",
