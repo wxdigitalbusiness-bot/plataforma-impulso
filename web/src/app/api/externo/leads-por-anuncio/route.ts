@@ -36,7 +36,16 @@ export async function GET(req: NextRequest) {
   if (!chaveValida(req.headers.get("x-api-key"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  try {
+    return await relatorio(req);
+  } catch (e) {
+    // Só quem tem a chave chega aqui; a mensagem ajuda a diagnosticar sem log do servidor
+    console.error("[externo/leads-por-anuncio]", e);
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
+  }
+}
 
+async function relatorio(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const cliente = (sp.get("cliente") ?? "").trim();
   const desde = sp.get("desde") ?? "";
@@ -78,8 +87,8 @@ export async function GET(req: NextRequest) {
     ) neg ON neg.lead_id = fl.lead_id
     WHERE lower(fl.client_key) = lower(${cliente})
       AND NOT fl.eh_colaborador
-      AND fl.data_criacao >= ${inicio}
-      AND fl.data_criacao <  ${fim}
+      AND fl.data_criacao::timestamptz >= ${inicio}
+      AND fl.data_criacao::timestamptz <  ${fim}
     GROUP BY fl.ad_id, fl.fase
   `;
 
@@ -131,8 +140,8 @@ export async function GET(req: NextRequest) {
         ON m.lead_id = fl.lead_id AND lower(m.client_key) = lower(${cliente})
       WHERE lower(fl.client_key) = lower(${cliente})
         AND NOT fl.eh_colaborador
-        AND fl.data_criacao >= ${inicio}
-        AND fl.data_criacao <  ${fim}
+        AND fl.data_criacao::timestamptz >= ${inicio}
+        AND fl.data_criacao::timestamptz <  ${fim}
         AND m.de = 'lead'
         AND translate(lower(m.conteudo), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc') LIKE ${padrao}
       GROUP BY fl.ad_id
