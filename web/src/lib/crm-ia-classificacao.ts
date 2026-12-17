@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { classificarComClaude } from "@/lib/claude";
 import { transcreverAudiosDoLead } from "@/lib/transcricao-audio";
 
-const TAMANHO_LOTE = 10;
+const TAMANHO_LOTE = 20;
 
 type MensagemRow = { de: string; conteudo: string | null; tipo: string; transcricao: string | null };
 type LeadParaClassificar = { lead_id: string; lead_nome: string; fase: string };
