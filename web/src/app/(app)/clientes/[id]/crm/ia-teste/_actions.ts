@@ -23,27 +23,41 @@ export async function marcarSugestao(id: number, clienteId: number, correto: boo
     data: { revisado: true, correto, anotacao: anotacao || null },
   });
 
-  // Aprovado: move o lead oficialmente pra fase sugerida. Só move se a fase do
-  // lead ainda for a mesma de quando a IA classificou (senão alguém já mexeu
-  // nele ou a conversa avançou desde então — não sobrescreve).
+  // Busca case-insensitive: a IA às vezes devolve a etapa com capitalização
+  // diferente da cadastrada (ex: "Triagem" vs "triagem" no banco), e usar o
+  // label exato do banco (não o da IA) garante que fb_leads.fase sempre
+  // recebe a grafia canônica.
+  const etapaSugerida = await db.clienteCrmWebhook.findFirst({
+    where: { clienteId, etapaLabel: { equals: sugestao.faseSugerida, mode: "insensitive" } },
+    select: { etapa: true, etapaLabel: true },
+  });
+  const leadAtual = await db.$queryRaw<{ fase: string }[]>`
+    SELECT fl.fase FROM fb_leads fl
+    JOIN clientes c ON lower(c.n8n_client_key) = lower(fl.client_key)
+    WHERE c.id = ${clienteId} AND fl.lead_id = ${sugestao.leadId}
+    LIMIT 1
+  `;
+
   if (correto) {
-    // Busca case-insensitive: a IA às vezes devolve a etapa com capitalização
-    // diferente da cadastrada (ex: "Triagem" vs "triagem" no banco), e usar o
-    // label exato do banco (não o da IA) garante que fb_leads.fase sempre
-    // recebe a grafia canônica.
-    const etapa = await db.clienteCrmWebhook.findFirst({
-      where: { clienteId, etapaLabel: { equals: sugestao.faseSugerida, mode: "insensitive" } },
-      select: { etapa: true, etapaLabel: true },
-    });
-    if (etapa) {
-      const leadAtual = await db.$queryRaw<{ fase: string }[]>`
-        SELECT fl.fase FROM fb_leads fl
-        JOIN clientes c ON lower(c.n8n_client_key) = lower(fl.client_key)
-        WHERE c.id = ${clienteId} AND fl.lead_id = ${sugestao.leadId}
-        LIMIT 1
-      `;
-      if (leadAtual[0]?.fase === sugestao.faseAtual) {
-        await moverFaseLead(clienteId, sugestao.leadId, etapa.etapa, etapa.etapaLabel);
+    // Hoje em dia a maioria das sugestões já move o lead sozinha assim que é
+    // classificada (ver rodarLoteClassificacaoIA) — exceto "Negócio concluído",
+    // que fica esperando esse aval aqui por disparar conversão pro Meta CAPI.
+    // Só move se a fase do lead ainda for a mesma de quando a IA classificou
+    // (senão alguém já mexeu nele ou a conversa avançou desde então).
+    if (etapaSugerida && leadAtual[0]?.fase === sugestao.faseAtual) {
+      await moverFaseLead(clienteId, sugestao.leadId, etapaSugerida.etapa, etapaSugerida.etapaLabel);
+    }
+  } else {
+    // Errou: desfaz a movimentação automática (volta pro "Novo Lead") pra ele
+    // ficar elegível de novo na próxima rodada de classificação. Só desfaz se
+    // o lead ainda estiver na fase que a IA moveu (senão alguém já mexeu nele).
+    if (etapaSugerida && leadAtual[0]?.fase === etapaSugerida.etapaLabel) {
+      const novoLead = await db.clienteCrmWebhook.findFirst({
+        where: { clienteId, etapa: "novo_lead" },
+        select: { etapa: true, etapaLabel: true },
+      });
+      if (novoLead) {
+        await moverFaseLead(clienteId, sugestao.leadId, novoLead.etapa, novoLead.etapaLabel);
       }
     }
   }

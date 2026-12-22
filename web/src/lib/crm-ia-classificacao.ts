@@ -1,18 +1,19 @@
 import { db } from "@/lib/db";
 import { classificarComClaude } from "@/lib/claude";
 import { transcreverAudiosDoLead } from "@/lib/transcricao-audio";
+import { moverFaseLead } from "@/lib/crm-lead-fase";
 
 const TAMANHO_LOTE = 20;
 
 type MensagemRow = { de: string; conteudo: string | null; tipo: string; transcricao: string | null };
 type LeadParaClassificar = { lead_id: string; lead_nome: string; fase: string };
 
-type EtapaInfo = { etapaLabel: string; descricao: string | null };
+type EtapaInfo = { etapa: string; etapaLabel: string; descricao: string | null; tipoConversao: string | null };
 
 async function buscarEtapas(clienteId: number): Promise<EtapaInfo[]> {
   return db.clienteCrmWebhook.findMany({
     where: { clienteId },
-    select: { etapaLabel: true, descricao: true },
+    select: { etapa: true, etapaLabel: true, descricao: true, tipoConversao: true },
     distinct: ["etapaLabel"],
   });
 }
@@ -137,6 +138,15 @@ export async function rodarLoteClassificacaoIA(clienteId: number): Promise<{ pro
           motivo: sugestao.motivo,
         },
       });
+
+      // Move direto, sem esperar revisão humana — exceto "Negócio concluído",
+      // que dispara evento de conversão pro Meta CAPI e fica mais caro de
+      // desfazer, então essa continua exigindo confirmação manual no /ia-teste.
+      const etapaAlvo = etapas.find((e) => e.etapaLabel.toLowerCase() === sugestao.fase_sugerida.toLowerCase());
+      if (etapaAlvo && etapaAlvo.tipoConversao !== "concluido") {
+        await moverFaseLead(clienteId, lead.lead_id, etapaAlvo.etapa, etapaAlvo.etapaLabel);
+      }
+
       processados++;
     } catch (e) {
       // Um lead com falha (ex: Claude devolveu resposta incompleta) não derruba o lote inteiro —
