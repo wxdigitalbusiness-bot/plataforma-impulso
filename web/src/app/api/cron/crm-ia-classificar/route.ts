@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
 import { rodarLoteClassificacaoIA } from "@/lib/crm-ia-classificacao";
 
 export const dynamic = "force-dynamic";
@@ -9,18 +8,19 @@ export const maxDuration = 300;
 // lead elegível), com um teto de segurança pra nunca rodar indefinidamente.
 const MAX_LOTES_POR_CLIENTE = 10;
 
+// Piloto da classificação por IA: só Fest Pizza por enquanto. Os outros
+// clientes com crm_webhooks configurado nunca passaram pelo ajuste de
+// glossário nem pela validação manual — adicionar aqui só depois de repetir
+// o mesmo processo de calibração que foi feito pra Fest Pizza.
+const CLIENTES_COM_IA_HABILITADA = [8];
+
 export async function POST(req: NextRequest) {
   if (req.headers.get("x-cron-secret") !== process.env.CRON_SECRET) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const clientes = await db.clienteCrmWebhook.findMany({
-    distinct: ["clienteId"],
-    select: { clienteId: true },
-  });
-
   const resultado: Record<number, { processados: number; erro?: string }> = {};
-  for (const { clienteId } of clientes) {
+  for (const clienteId of CLIENTES_COM_IA_HABILITADA) {
     let totalProcessados = 0;
     try {
       for (let i = 0; i < MAX_LOTES_POR_CLIENTE; i++) {
