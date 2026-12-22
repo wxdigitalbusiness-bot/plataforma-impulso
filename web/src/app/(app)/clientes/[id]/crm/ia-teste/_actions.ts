@@ -27,9 +27,13 @@ export async function marcarSugestao(id: number, clienteId: number, correto: boo
   // lead ainda for a mesma de quando a IA classificou (senão alguém já mexeu
   // nele ou a conversa avançou desde então — não sobrescreve).
   if (correto) {
+    // Busca case-insensitive: a IA às vezes devolve a etapa com capitalização
+    // diferente da cadastrada (ex: "Triagem" vs "triagem" no banco), e usar o
+    // label exato do banco (não o da IA) garante que fb_leads.fase sempre
+    // recebe a grafia canônica.
     const etapa = await db.clienteCrmWebhook.findFirst({
-      where: { clienteId, etapaLabel: sugestao.faseSugerida },
-      select: { etapa: true },
+      where: { clienteId, etapaLabel: { equals: sugestao.faseSugerida, mode: "insensitive" } },
+      select: { etapa: true, etapaLabel: true },
     });
     if (etapa) {
       const leadAtual = await db.$queryRaw<{ fase: string }[]>`
@@ -39,7 +43,7 @@ export async function marcarSugestao(id: number, clienteId: number, correto: boo
         LIMIT 1
       `;
       if (leadAtual[0]?.fase === sugestao.faseAtual) {
-        await moverFaseLead(clienteId, sugestao.leadId, etapa.etapa, sugestao.faseSugerida);
+        await moverFaseLead(clienteId, sugestao.leadId, etapa.etapa, etapa.etapaLabel);
       }
     }
   }
