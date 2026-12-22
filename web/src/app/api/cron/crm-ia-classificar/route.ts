@@ -1,0 +1,39 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { rodarLoteClassificacaoIA } from "@/lib/crm-ia-classificacao";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+// Drena a fila de um cliente (chama o lote repetidamente até não sobrar
+// lead elegível), com um teto de segurança pra nunca rodar indefinidamente.
+const MAX_LOTES_POR_CLIENTE = 10;
+
+export async function POST(req: NextRequest) {
+  if (req.headers.get("x-cron-secret") !== process.env.CRON_SECRET) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const clientes = await db.clienteCrmWebhook.findMany({
+    distinct: ["clienteId"],
+    select: { clienteId: true },
+  });
+
+  const resultado: Record<number, { processados: number; erro?: string }> = {};
+  for (const { clienteId } of clientes) {
+    let totalProcessados = 0;
+    try {
+      for (let i = 0; i < MAX_LOTES_POR_CLIENTE; i++) {
+        const { processados } = await rodarLoteClassificacaoIA(clienteId);
+        totalProcessados += processados;
+        if (processados === 0) break;
+      }
+      resultado[clienteId] = { processados: totalProcessados };
+    } catch (e) {
+      resultado[clienteId] = { processados: totalProcessados, erro: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  console.log("[CRON] crm-ia-classificar:", resultado);
+  return NextResponse.json(resultado);
+}

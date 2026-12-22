@@ -89,7 +89,7 @@ model CrmLeadIaSugestao {
   anotacao      String?
   criadoEm      DateTime @default(now()) @map("criado_em") @db.Timestamptz()
 
-  @@unique([clienteId, leadId])
+  @@index([clienteId, leadId])
   @@map("crm_lead_ia_sugestoes")
 }
 

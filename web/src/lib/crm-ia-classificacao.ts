@@ -23,15 +23,22 @@ async function buscarLabelNovoLead(clienteId: number): Promise<string> {
   return row?.etapaLabel ?? "Novo Lead";
 }
 
+// Elegível = nunca classificado, OU a última sugestão foi revisada e marcada
+// "errou" (nesse caso reclassifica e cria uma nova sugestão, preservando o
+// histórico das tentativas anteriores — não há mais unicidade por lead).
 async function buscarLeadsElegiveis(clienteId: number, clientKey: string, faseNovoLead: string): Promise<LeadParaClassificar[]> {
   return db.$queryRaw<LeadParaClassificar[]>`
     SELECT fl.lead_id, fl.lead_nome, fl.fase
     FROM fb_leads fl
+    LEFT JOIN LATERAL (
+      SELECT s.revisado, s.correto FROM crm_lead_ia_sugestoes s
+      WHERE s.cliente_id = ${clienteId} AND s.lead_id = fl.lead_id
+      ORDER BY s.criado_em DESC
+      LIMIT 1
+    ) ultima ON true
     WHERE lower(fl.client_key) = lower(${clientKey})
       AND fl.fase = ${faseNovoLead}
-      AND NOT EXISTS (
-        SELECT 1 FROM crm_lead_ia_sugestoes s WHERE s.cliente_id = ${clienteId} AND s.lead_id = fl.lead_id
-      )
+      AND (ultima.revisado IS NULL OR (ultima.revisado = true AND ultima.correto = false))
     ORDER BY fl.created_at ASC
     LIMIT ${TAMANHO_LOTE}
   `;
