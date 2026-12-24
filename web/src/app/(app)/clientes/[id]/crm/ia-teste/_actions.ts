@@ -48,15 +48,20 @@ export async function marcarSugestao(id: number, clienteId: number, correto: boo
       await moverFaseLead(clienteId, sugestao.leadId, etapaSugerida.etapa, etapaSugerida.etapaLabel);
     }
   } else {
-    // Errou: desfaz a movimentação automática (volta pro "Novo Lead") pra ele
-    // ficar elegível de novo na próxima rodada de classificação. Só desfaz se
-    // o lead ainda estiver na fase que a IA moveu (senão alguém já mexeu nele).
-    if (etapaSugerida && leadAtual[0]?.fase === etapaSugerida.etapaLabel) {
+    // Errou: volta pro "Novo Lead" pra ele ficar elegível de novo na próxima
+    // rodada de classificação. Cobre tanto o caso normal (a IA já moveu pra
+    // etapaSugerida) quanto "Negócio concluído" (nunca é movido automático,
+    // fica esperando essa confirmação — então a fase ainda é a de antes,
+    // faseAtual). Só NÃO desfaz se o lead estiver em outra fase: sinal de que
+    // alguém já mexeu nele manualmente desde a classificação.
+    const faseIntacta =
+      leadAtual[0]?.fase === sugestao.faseAtual || (etapaSugerida && leadAtual[0]?.fase === etapaSugerida.etapaLabel);
+    if (faseIntacta) {
       const novoLead = await db.clienteCrmWebhook.findFirst({
         where: { clienteId, etapa: "novo_lead" },
         select: { etapa: true, etapaLabel: true },
       });
-      if (novoLead) {
+      if (novoLead && leadAtual[0]?.fase !== novoLead.etapaLabel) {
         await moverFaseLead(clienteId, sugestao.leadId, novoLead.etapa, novoLead.etapaLabel);
       }
     }
