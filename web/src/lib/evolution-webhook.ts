@@ -78,7 +78,18 @@ export function parseEvolutionWebhook(body: any): MensagemParsed | null {
   const pushName: string | null = data.pushName ?? null;
   const messageTimestamp: number = data.messageTimestamp ?? Math.floor(Date.now() / 1000);
 
-  const msg = data.message ?? {};
+  // Mensagens "efêmeras" (somem depois de X tempo) e "visualização única"
+  // embrulham a mensagem de verdade um nível mais fundo, em `<wrapper>.message`.
+  // Sem desembrulhar, qualquer tipo (texto, áudio, imagem...) chega aqui vazio
+  // — é exatamente o padrão do bug antigo do ctwaPayload: o WhatsApp muda o
+  // formato do envelope e o conteúdo real fica "invisível" pro parser.
+  const WRAPPERS = ["ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "viewOnceMessageV2Extension"] as const;
+  let msg = data.message ?? {};
+  for (let i = 0; i < 3; i++) {
+    const wrapperKey = WRAPPERS.find((w) => msg[w]?.message);
+    if (!wrapperKey) break;
+    msg = msg[wrapperKey].message;
+  }
 
   // Detecta o tipo e extrai conteúdo + contextInfo
   let tipo: TipoMensagem = "text";
@@ -117,6 +128,24 @@ export function parseEvolutionWebhook(body: any): MensagemParsed | null {
   } else if (msg.stickerMessage) {
     tipo = "sticker";
     contextInfo = msg.stickerMessage.contextInfo ?? null;
+  } else if (msg.templateMessage) {
+    tipo = "text";
+    // Existem pelo menos 2 formatos de template observados: o "hidratado" (texto
+    // simples com botões) e o "interactiveMessageTemplate" (corpo em body.text).
+    conteudo =
+      msg.templateMessage.hydratedTemplate?.hydratedContentText ??
+      msg.templateMessage.interactiveMessageTemplate?.body?.text ??
+      null;
+    contextInfo = msg.templateMessage.contextInfo ?? null;
+  } else if (msg.locationMessage) {
+    tipo = "text";
+    const loc = msg.locationMessage;
+    const desc = [loc.name, loc.address].filter(Boolean).join(" - ");
+    conteudo = desc ? `[localização] ${desc}` : "[localização]";
+    contextInfo = loc.contextInfo ?? null;
+  } else if (msg.reactionMessage) {
+    tipo = "text";
+    conteudo = msg.reactionMessage.text ? `[reação] ${msg.reactionMessage.text}` : "[reação removida]";
   }
 
   // Atribuição CTWA (Meta)
