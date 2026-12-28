@@ -302,3 +302,49 @@ export async function rodarLoteClassificacaoIA(clienteId: number): Promise<{ pro
 
   return { processados };
 }
+
+const DIAS_SEM_RESPOSTA = 90;
+
+// Só entra quem a IA avaliou como triagem E o dono confirmou ("acertou"). Se alguém
+// tirar o lead de Perdido na mão, a regra não o manda de volta: precisa de nova avaliação.
+async function buscarTriagemSemResposta(clienteId: number, clientKey: string, faseTriagem: string, fasePerdido: string, dias: number) {
+  return db.$queryRaw<{ lead_id: string }[]>`
+    SELECT fl.lead_id
+    FROM fb_leads fl
+    JOIN LATERAL (
+      SELECT s.revisado, s.correto, s.fase_sugerida, s.criado_em FROM crm_lead_ia_sugestoes s
+      WHERE s.cliente_id = ${clienteId} AND s.lead_id = fl.lead_id
+      ORDER BY s.criado_em DESC
+      LIMIT 1
+    ) ultima ON ultima.revisado = true AND ultima.correto = true AND lower(ultima.fase_sugerida) = lower(${faseTriagem})
+    WHERE lower(fl.client_key) = lower(${clientKey})
+      AND fl.fase = ${faseTriagem}
+      AND coalesce(
+        (SELECT max(m.recebida_em) FROM crm_mensagens m
+          WHERE lower(m.client_key) = lower(${clientKey}) AND m.lead_id = fl.lead_id AND m.de = 'lead'),
+        fl.created_at
+      ) < now() - make_interval(days => ${dias}::int)
+      AND NOT EXISTS (
+        SELECT 1 FROM crm_historico_etapas h
+        WHERE h.lead_id = fl.lead_id AND lower(h.client_key) = lower(${clientKey})
+          AND h.etapa = ${fasePerdido} AND h.entrou_em > ultima.criado_em
+      )
+  `;
+}
+
+/** Triagem já revisada em que o lead não escreve há 90 dias vira Perdido, com o motivo "Não respondeu". */
+export async function perderTriagemSemResposta(clienteId: number): Promise<number> {
+  const cliente = await db.cliente.findUnique({ where: { id: clienteId }, select: { n8nClientKey: true } });
+  const etapas = await buscarEtapas(clienteId);
+  const triagem = etapas.find((e) => e.etapa === "triagem");
+  const perdido = etapas.find((e) => e.etapa === "perdido");
+  if (!cliente?.n8nClientKey || !triagem || !perdido) return 0;
+
+  const leads = await buscarTriagemSemResposta(clienteId, cliente.n8nClientKey, triagem.etapaLabel, perdido.etapaLabel, DIAS_SEM_RESPOSTA);
+  let movidos = 0;
+  for (const { lead_id } of leads) {
+    const r = await moverFaseLead(clienteId, lead_id, perdido.etapa, perdido.etapaLabel, "Não respondeu");
+    if (r.ok) movidos++;
+  }
+  return movidos;
+}

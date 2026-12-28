@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { rodarLoteClassificacaoIA } from "@/lib/crm-ia-classificacao";
+import { perderTriagemSemResposta, rodarLoteClassificacaoIA } from "@/lib/crm-ia-classificacao";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const resultado: Record<number, { processados: number; erro?: string }> = {};
+  const resultado: Record<number, { processados: number; perdidosSemResposta?: number; erro?: string }> = {};
   for (const clienteId of CLIENTES_COM_IA_HABILITADA) {
     let totalProcessados = 0;
     try {
@@ -28,7 +28,8 @@ export async function POST(req: NextRequest) {
         totalProcessados += processados;
         if (processados === 0) break;
       }
-      resultado[clienteId] = { processados: totalProcessados };
+      const perdidosSemResposta = await perderTriagemSemResposta(clienteId);
+      resultado[clienteId] = { processados: totalProcessados, perdidosSemResposta };
     } catch (e) {
       resultado[clienteId] = { processados: totalProcessados, erro: e instanceof Error ? e.message : String(e) };
     }
