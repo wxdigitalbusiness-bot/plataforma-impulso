@@ -24,22 +24,34 @@ async function buscarLabelNovoLead(clienteId: number): Promise<string> {
   return row?.etapaLabel ?? "Novo Lead";
 }
 
-// Elegível = nunca classificado, OU a última sugestão foi revisada e marcada
-// "errou" (nesse caso reclassifica e cria uma nova sugestão, preservando o
-// histórico das tentativas anteriores — não há mais unicidade por lead).
+// Elegível = nunca classificado; OU a última sugestão foi marcada "errou"
+// (reclassifica criando nova sugestão, preservando o histórico); OU a IA deixou
+// em "Novo Lead" e chegou mensagem depois (senão ele ficaria preso ali pra sempre).
 async function buscarLeadsElegiveis(clienteId: number, clientKey: string, faseNovoLead: string): Promise<LeadParaClassificar[]> {
   return db.$queryRaw<LeadParaClassificar[]>`
     SELECT fl.lead_id, fl.lead_nome, fl.fase
     FROM fb_leads fl
     LEFT JOIN LATERAL (
-      SELECT s.revisado, s.correto FROM crm_lead_ia_sugestoes s
+      SELECT s.revisado, s.correto, s.fase_sugerida, s.criado_em FROM crm_lead_ia_sugestoes s
       WHERE s.cliente_id = ${clienteId} AND s.lead_id = fl.lead_id
       ORDER BY s.criado_em DESC
       LIMIT 1
     ) ultima ON true
     WHERE lower(fl.client_key) = lower(${clientKey})
       AND fl.fase = ${faseNovoLead}
-      AND (ultima.revisado IS NULL OR (ultima.revisado = true AND ultima.correto = false))
+      AND (
+        ultima.revisado IS NULL
+        OR (ultima.revisado = true AND ultima.correto = false)
+        OR (
+          lower(ultima.fase_sugerida) = lower(${faseNovoLead})
+          AND EXISTS (
+            SELECT 1 FROM crm_mensagens m
+            WHERE lower(m.client_key) = lower(${clientKey})
+              AND m.lead_id = fl.lead_id
+              AND m.criado_em > ultima.criado_em
+          )
+        )
+      )
     ORDER BY fl.created_at ASC
     LIMIT ${TAMANHO_LOTE}
   `;
@@ -60,16 +72,45 @@ async function buscarConversa(clientKey: string, leadId: string): Promise<string
     .join("\n");
 }
 
+type Correcao = { leadId: string; faseSugerida: string; resumo: string; anotacao: string | null };
+
+// ponytail: só as 40 correções mais recentes entram no prompt; se passar disso, consolidar as antigas no glossário das etapas.
+const MAX_CORRECOES = 40;
+
+/** Sugestões que o dono marcou como erradas em /ia-teste, com a explicação dele. */
+async function buscarCorrecoes(clienteId: number): Promise<Correcao[]> {
+  return db.crmLeadIaSugestao.findMany({
+    where: { clienteId, revisado: true, correto: false },
+    select: { leadId: true, faseSugerida: true, resumo: true, anotacao: true },
+    orderBy: { criadoEm: "desc" },
+    take: MAX_CORRECOES,
+  });
+}
+
 type SugestaoIA = { fase_sugerida: string; resumo: string; motivo: string };
 
 // Às vezes o modelo, mesmo com tool_choice forçado, devolve o tool_use sem todos os campos
 // "required" do schema — não é erro de rede nem de token, é inconsistência do próprio modelo.
 // Tenta de novo antes de desistir.
-async function classificarLead(conversa: string, leadNome: string, etapas: EtapaInfo[]): Promise<SugestaoIA> {
+async function classificarLead(
+  conversa: string,
+  lead: { lead_id: string; lead_nome: string },
+  etapas: EtapaInfo[],
+  correcoes: Correcao[]
+): Promise<SugestaoIA> {
   const etapasValidas = etapas.map((e) => e.etapaLabel);
   const glossario = etapas
     .filter((e) => e.descricao)
     .map((e) => `- ${e.etapaLabel}: ${e.descricao}`)
+    .join("\n");
+
+  const regrasDoDono = correcoes
+    .filter((c) => c.anotacao && c.leadId !== lead.lead_id)
+    .map((c) => `- Caso: ${c.resumo}\n  A IA disse "${c.faseSugerida}" e errou. Correção do dono: ${c.anotacao}`)
+    .join("\n");
+  const errosDesteLead = correcoes
+    .filter((c) => c.leadId === lead.lead_id)
+    .map((c) => `- "${c.faseSugerida}" foi marcada como ERRADA.${c.anotacao ? ` Explicação do dono: ${c.anotacao}` : ""}`)
     .join("\n");
 
   const opts = {
@@ -77,6 +118,10 @@ async function classificarLead(conversa: string, leadNome: string, etapas: Etapa
       "Você classifica leads de WhatsApp de uma empresa de festas de pizza, com base no histórico da conversa. " +
       "Use estritamente o significado de cada etapa do funil definido pelo dono do negócio:\n\n" +
       glossario +
+      (regrasDoDono
+        ? "\n\nCORREÇÕES DO DONO em outros leads. Aplique o mesmo raciocínio só quando o caso for realmente " +
+          "parecido; nesses casos elas têm prioridade sobre o glossário acima:\n" + regrasDoDono
+        : "") +
       "\n\nIMPORTANTE: mensagens de divulgação genérica (campanhas promocionais tipo Black Friday/Black November, " +
       "promoções de data comemorativa, textos automáticos de indisponibilidade) NÃO contam como orçamento enviado, " +
       "mesmo que mencionem preços ou condições gerais. Só é orçamento enviado quando a equipe manda valores ou uma " +
@@ -85,7 +130,11 @@ async function classificarLead(conversa: string, leadNome: string, etapas: Etapa
       "texto simples: nunca use tags XML, markdown de parâmetro (ex: <parameter>) ou qualquer sintaxe de " +
       "function-calling dentro do valor de um campo.",
     prompt:
-      `Lead: ${leadNome}\n\nConversa:\n${conversa}\n\n` +
+      `Lead: ${lead.lead_nome}\n\nConversa:\n${conversa}\n\n` +
+      (errosDesteLead
+        ? `Este mesmo lead já foi classificado antes e o dono corrigiu:\n${errosDesteLead}\n` +
+          `Siga a explicação do dono e não repita a etapa errada, a menos que mensagens novas mudem o quadro.\n\n`
+        : "") +
       `Escolha a fase mais adequada para esse lead dentre as etapas reais do CRM deste cliente, ` +
       `e explique o resumo da conversa e o motivo da escolha.`,
     toolName: "classificar_lead",
@@ -106,7 +155,7 @@ async function classificarLead(conversa: string, leadNome: string, etapas: Etapa
     const sugestao = await classificarComClaude<SugestaoIA>(opts);
     if (sugestao.fase_sugerida && sugestao.resumo && sugestao.motivo) return sugestao;
   }
-  throw new Error(`Claude não devolveu fase_sugerida/resumo/motivo completos para o lead "${leadNome}" após ${MAX_TENTATIVAS} tentativas.`);
+  throw new Error(`Claude não devolveu fase_sugerida/resumo/motivo completos para o lead "${lead.lead_nome}" após ${MAX_TENTATIVAS} tentativas.`);
 }
 
 export async function rodarLoteClassificacaoIA(clienteId: number): Promise<{ processados: number }> {
@@ -116,6 +165,7 @@ export async function rodarLoteClassificacaoIA(clienteId: number): Promise<{ pro
   const etapas = await buscarEtapas(clienteId);
   const faseNovoLead = await buscarLabelNovoLead(clienteId);
   const leads = await buscarLeadsElegiveis(clienteId, cliente.n8nClientKey, faseNovoLead);
+  const correcoes = await buscarCorrecoes(clienteId);
 
   let processados = 0;
   for (const lead of leads) {
@@ -127,7 +177,7 @@ export async function rodarLoteClassificacaoIA(clienteId: number): Promise<{ pro
         );
       }
       const conversa = await buscarConversa(cliente.n8nClientKey, lead.lead_id);
-      const sugestao = await classificarLead(conversa, lead.lead_nome, etapas);
+      const sugestao = await classificarLead(conversa, lead, etapas, correcoes);
       await db.crmLeadIaSugestao.create({
         data: {
           clienteId,
