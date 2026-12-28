@@ -83,7 +83,16 @@ export function parseEvolutionWebhook(body: any): MensagemParsed | null {
   // Sem desembrulhar, qualquer tipo (texto, áudio, imagem...) chega aqui vazio
   // — é exatamente o padrão do bug antigo do ctwaPayload: o WhatsApp muda o
   // formato do envelope e o conteúdo real fica "invisível" pro parser.
-  const WRAPPERS = ["ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "viewOnceMessageV2Extension"] as const;
+  // "associatedChildMessage" é o mesmo padrão de wrapper: cada item de um álbum
+  // de mídia (várias fotos/vídeos mandados juntos) chega como uma mensagem
+  // separada embrulhando a mídia de verdade em associatedChildMessage.message.
+  const WRAPPERS = [
+    "ephemeralMessage",
+    "viewOnceMessage",
+    "viewOnceMessageV2",
+    "viewOnceMessageV2Extension",
+    "associatedChildMessage",
+  ] as const;
   let msg = data.message ?? {};
   for (let i = 0; i < 3; i++) {
     const wrapperKey = WRAPPERS.find((w) => msg[w]?.message);
@@ -146,6 +155,15 @@ export function parseEvolutionWebhook(body: any): MensagemParsed | null {
   } else if (msg.reactionMessage) {
     tipo = "text";
     conteudo = msg.reactionMessage.text ? `[reação] ${msg.reactionMessage.text}` : "[reação removida]";
+  } else if (msg.contactMessage) {
+    tipo = "text";
+    conteudo = msg.contactMessage.displayName ? `[contato] ${msg.contactMessage.displayName}` : "[contato]";
+    contextInfo = msg.contactMessage.contextInfo ?? null;
+  } else if (msg.albumMessage) {
+    // O container do álbum em si não carrega mídia — cada foto/vídeo chega
+    // numa mensagem separada (associatedChildMessage, já desembrulhado acima).
+    tipo = "text";
+    conteudo = "[álbum de mídia]";
   }
 
   // Atribuição CTWA (Meta)
