@@ -38,33 +38,26 @@ export async function marcarSugestao(id: number, clienteId: number, correto: boo
     LIMIT 1
   `;
 
+  const faseHoje = leadAtual[0]?.fase;
+
   if (correto) {
-    // Hoje em dia a maioria das sugestões já move o lead sozinha assim que é
-    // classificada (ver rodarLoteClassificacaoIA) — exceto "Negócio concluído",
-    // que fica esperando esse aval aqui por disparar conversão pro Meta CAPI.
-    // Só move se a fase do lead ainda for a mesma de quando a IA classificou
-    // (senão alguém já mexeu nele ou a conversa avançou desde então).
-    if (etapaSugerida && leadAtual[0]?.fase === sugestao.faseAtual) {
+    // Leads que estavam em "Novo Lead" já foram movidos pela rotina (ver
+    // rodarLoteClassificacaoIA); "Negócio concluído" e os das outras etapas
+    // esperam esse aval aqui. Só move se a fase ainda for a mesma de quando a IA
+    // classificou (senão alguém já mexeu nele) e se for mesmo mudar: repetir a
+    // etapa sujaria o histórico e apagaria o motivo de perda.
+    if (etapaSugerida && faseHoje === sugestao.faseAtual && faseHoje !== etapaSugerida.etapaLabel) {
       await moverFaseLead(clienteId, sugestao.leadId, etapaSugerida.etapa, etapaSugerida.etapaLabel);
     }
-  } else {
-    // Errou: volta pro "Novo Lead" pra ele ficar elegível de novo na próxima
-    // rodada de classificação. Cobre tanto o caso normal (a IA já moveu pra
-    // etapaSugerida) quanto "Negócio concluído" (nunca é movido automático,
-    // fica esperando essa confirmação — então a fase ainda é a de antes,
-    // faseAtual). Só NÃO desfaz se o lead estiver em outra fase: sinal de que
-    // alguém já mexeu nele manualmente desde a classificação.
-    const faseIntacta =
-      leadAtual[0]?.fase === sugestao.faseAtual || (etapaSugerida && leadAtual[0]?.fase === etapaSugerida.etapaLabel);
-    if (faseIntacta) {
-      const novoLead = await db.clienteCrmWebhook.findFirst({
-        where: { clienteId, etapa: "novo_lead" },
-        select: { etapa: true, etapaLabel: true },
-      });
-      if (novoLead && leadAtual[0]?.fase !== novoLead.etapaLabel) {
-        await moverFaseLead(clienteId, sugestao.leadId, novoLead.etapa, novoLead.etapaLabel);
-      }
-    }
+  } else if (etapaSugerida && faseHoje === etapaSugerida.etapaLabel && faseHoje !== sugestao.faseAtual) {
+    // Errou e a IA já tinha movido: devolve pra etapa em que o lead estava antes.
+    // Na próxima rodada ele é reavaliado. Se estiver em outra fase, alguém mexeu
+    // nele manualmente e não desfazemos.
+    const anterior = await db.clienteCrmWebhook.findFirst({
+      where: { clienteId, etapaLabel: sugestao.faseAtual },
+      select: { etapa: true, etapaLabel: true },
+    });
+    if (anterior) await moverFaseLead(clienteId, sugestao.leadId, anterior.etapa, anterior.etapaLabel);
   }
 
   revalidatePath(`/clientes/${clienteId}/crm/ia-teste`);

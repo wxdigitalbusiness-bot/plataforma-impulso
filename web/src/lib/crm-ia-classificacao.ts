@@ -4,6 +4,7 @@ import { transcreverAudiosDoLead } from "@/lib/transcricao-audio";
 import { moverFaseLead } from "@/lib/crm-lead-fase";
 
 const TAMANHO_LOTE = 20;
+const SIMULTANEOS = 4;
 
 type MensagemRow = { de: string; conteudo: string | null; tipo: string; transcricao: string | null };
 type LeadParaClassificar = { lead_id: string; lead_nome: string; fase: string };
@@ -24,37 +25,115 @@ async function buscarLabelNovoLead(clienteId: number): Promise<string> {
   return row?.etapaLabel ?? "Novo Lead";
 }
 
-// Elegível = nunca classificado; OU a última sugestão foi marcada "errou"
-// (reclassifica criando nova sugestão, preservando o histórico); OU a IA deixou
-// em "Novo Lead" e chegou mensagem depois (senão ele ficaria preso ali pra sempre).
-async function buscarLeadsElegiveis(clienteId: number, clientKey: string, faseNovoLead: string): Promise<LeadParaClassificar[]> {
+// Quantas sugestões de outras etapas podem ficar esperando revisão antes de
+// pararmos de puxar leads antigos da triagem (o dono revisa de 100 em 100).
+const MAX_PENDENTES_REVISAO = 100;
+
+// Em "Novo Lead", elegível = nunca classificado; OU a última sugestão foi marcada
+// "errou"; OU a IA deixou em "Novo Lead" e chegou mensagem depois.
+//
+// Nas outras etapas (menos as de conversão "concluido", que contariam a venda em
+// dobro na Meta), elegível = a última sugestão foi marcada "errou" e ninguém mexeu
+// no lead; OU o lead escreveu / a equipe mandou valores (R$) desde a última
+// avaliação ou entrada na etapa. Quem já espera revisão não volta pra fila.
+async function buscarLeadsElegiveis(
+  clienteId: number,
+  clientKey: string,
+  faseNovoLead: string,
+  fasesConcluidas: string[]
+): Promise<LeadParaClassificar[]> {
   return db.$queryRaw<LeadParaClassificar[]>`
     SELECT fl.lead_id, fl.lead_nome, fl.fase
     FROM fb_leads fl
     LEFT JOIN LATERAL (
-      SELECT s.revisado, s.correto, s.fase_sugerida, s.criado_em FROM crm_lead_ia_sugestoes s
+      SELECT s.revisado, s.correto, s.fase_atual, s.fase_sugerida, s.criado_em FROM crm_lead_ia_sugestoes s
       WHERE s.cliente_id = ${clienteId} AND s.lead_id = fl.lead_id
       ORDER BY s.criado_em DESC
       LIMIT 1
     ) ultima ON true
+    LEFT JOIN LATERAL (
+      SELECT max(h.entrou_em) AS entrou_em FROM crm_historico_etapas h
+      WHERE h.lead_id = fl.lead_id AND lower(h.client_key) = lower(${clientKey})
+    ) etapa ON true
     WHERE lower(fl.client_key) = lower(${clientKey})
-      AND fl.fase = ${faseNovoLead}
       AND (
-        ultima.revisado IS NULL
-        OR (ultima.revisado = true AND ultima.correto = false)
+        (
+          fl.fase = ${faseNovoLead}
+          AND (
+            ultima.revisado IS NULL
+            OR (ultima.revisado = true AND ultima.correto = false)
+            OR (
+              lower(ultima.fase_sugerida) = lower(${faseNovoLead})
+              AND EXISTS (
+                SELECT 1 FROM crm_mensagens m
+                WHERE lower(m.client_key) = lower(${clientKey})
+                  AND m.lead_id = fl.lead_id
+                  AND m.criado_em > ultima.criado_em
+              )
+            )
+          )
+        )
         OR (
-          lower(ultima.fase_sugerida) = lower(${faseNovoLead})
-          AND EXISTS (
-            SELECT 1 FROM crm_mensagens m
-            WHERE lower(m.client_key) = lower(${clientKey})
-              AND m.lead_id = fl.lead_id
-              AND m.criado_em > ultima.criado_em
+          fl.fase <> ${faseNovoLead}
+          AND fl.fase <> ALL(${fasesConcluidas}::text[])
+          AND ultima.revisado IS DISTINCT FROM false
+          AND (
+            (ultima.correto = false AND ultima.fase_atual = fl.fase)
+            OR EXISTS (
+              SELECT 1 FROM crm_mensagens m
+              WHERE lower(m.client_key) = lower(${clientKey})
+                AND m.lead_id = fl.lead_id
+                AND (m.de = 'lead' OR m.conteudo LIKE '%R$%')
+                AND m.criado_em > CASE
+                  WHEN lower(ultima.fase_sugerida) = lower(fl.fase) THEN ultima.criado_em
+                  ELSE greatest(ultima.criado_em, etapa.entrou_em)
+                END
+            )
           )
         )
       )
-    ORDER BY fl.created_at ASC
+    ORDER BY (fl.fase = ${faseNovoLead}) DESC, fl.created_at ASC
     LIMIT ${TAMANHO_LOTE}
   `;
+}
+
+/** Leads parados na triagem que a IA nunca avaliou, do mais recente pro mais antigo. */
+async function buscarTriagemNuncaAvaliada(
+  clienteId: number,
+  clientKey: string,
+  faseTriagem: string,
+  jaNoLote: string[],
+  limite: number
+): Promise<LeadParaClassificar[]> {
+  return db.$queryRaw<LeadParaClassificar[]>`
+    SELECT fl.lead_id, fl.lead_nome, fl.fase
+    FROM fb_leads fl
+    WHERE lower(fl.client_key) = lower(${clientKey})
+      AND fl.fase = ${faseTriagem}
+      AND fl.lead_id <> ALL(${jaNoLote}::text[])
+      AND NOT EXISTS (
+        SELECT 1 FROM crm_lead_ia_sugestoes s WHERE s.cliente_id = ${clienteId} AND s.lead_id = fl.lead_id
+      )
+    ORDER BY fl.created_at DESC
+    LIMIT ${limite}
+  `;
+}
+
+async function montarLote(clienteId: number, clientKey: string, etapas: EtapaInfo[], faseNovoLead: string): Promise<LeadParaClassificar[]> {
+  const fasesConcluidas = etapas.filter((e) => e.tipoConversao === "concluido").map((e) => e.etapaLabel);
+  const leads = await buscarLeadsElegiveis(clienteId, clientKey, faseNovoLead, fasesConcluidas);
+
+  const faseTriagem = etapas.find((e) => e.etapa === "triagem")?.etapaLabel;
+  if (!faseTriagem || leads.length >= TAMANHO_LOTE) return leads;
+
+  const pendentes = await db.crmLeadIaSugestao.count({
+    where: { clienteId, revisado: false, faseAtual: { not: faseNovoLead } },
+  });
+  const vagas = MAX_PENDENTES_REVISAO - pendentes - leads.filter((l) => l.fase !== faseNovoLead).length;
+  const limite = Math.min(TAMANHO_LOTE - leads.length, vagas);
+  if (limite <= 0) return leads;
+  const antigos = await buscarTriagemNuncaAvaliada(clienteId, clientKey, faseTriagem, leads.map((l) => l.lead_id), limite);
+  return [...leads, ...antigos];
 }
 
 async function buscarConversa(clientKey: string, leadId: string): Promise<string> {
@@ -94,7 +173,8 @@ type SugestaoIA = { fase_sugerida: string; resumo: string; motivo: string };
 // Tenta de novo antes de desistir.
 async function classificarLead(
   conversa: string,
-  lead: { lead_id: string; lead_nome: string },
+  lead: LeadParaClassificar,
+  faseNovoLead: string,
   etapas: EtapaInfo[],
   correcoes: Correcao[]
 ): Promise<SugestaoIA> {
@@ -130,7 +210,12 @@ async function classificarLead(
       "texto simples: nunca use tags XML, markdown de parâmetro (ex: <parameter>) ou qualquer sintaxe de " +
       "function-calling dentro do valor de um campo.",
     prompt:
-      `Lead: ${lead.lead_nome}\n\nConversa:\n${conversa}\n\n` +
+      `Lead: ${lead.lead_nome}\n\n` +
+      (lead.fase !== faseNovoLead
+        ? `Etapa atual no CRM: ${lead.fase}. Reavalie pela conversa inteira, com atenção às mensagens mais recentes. ` +
+          `Se nada justificar mudança, escolha a mesma etapa.\n\n`
+        : "") +
+      `Conversa:\n${conversa}\n\n` +
       (errosDesteLead
         ? `Este mesmo lead já foi classificado antes e o dono corrigiu:\n${errosDesteLead}\n` +
           `Siga a explicação do dono e não repita a etapa errada, a menos que mensagens novas mudem o quadro.\n\n`
@@ -164,45 +249,55 @@ export async function rodarLoteClassificacaoIA(clienteId: number): Promise<{ pro
 
   const etapas = await buscarEtapas(clienteId);
   const faseNovoLead = await buscarLabelNovoLead(clienteId);
-  const leads = await buscarLeadsElegiveis(clienteId, cliente.n8nClientKey, faseNovoLead);
+  const leads = await montarLote(clienteId, cliente.n8nClientKey, etapas, faseNovoLead);
   const correcoes = await buscarCorrecoes(clienteId);
 
-  let processados = 0;
-  for (const lead of leads) {
+  const clientKey = cliente.n8nClientKey;
+  const evolutionInstance = cliente.evolutionInstance;
+
+  async function processar(lead: LeadParaClassificar): Promise<boolean> {
     try {
-      if (cliente.evolutionInstance) {
+      if (evolutionInstance) {
         // Falha ao transcrever não impede a classificação — ela só cai de volta pro "[audio]".
-        await transcreverAudiosDoLead(cliente.n8nClientKey, lead.lead_id, cliente.evolutionInstance).catch((e) =>
+        await transcreverAudiosDoLead(clientKey, lead.lead_id, evolutionInstance).catch((e) =>
           console.error(`Falha ao transcrever áudios do lead ${lead.lead_id}:`, e)
         );
       }
-      const conversa = await buscarConversa(cliente.n8nClientKey, lead.lead_id);
-      const sugestao = await classificarLead(conversa, lead, etapas, correcoes);
+      const conversa = await buscarConversa(clientKey, lead.lead_id);
+      const sugestao = await classificarLead(conversa, lead, faseNovoLead, etapas, correcoes);
+      // A IA às vezes devolve a etapa com outra capitalização; grava a grafia do CRM.
+      const etapaAlvo = etapas.find((e) => e.etapaLabel.toLowerCase() === sugestao.fase_sugerida.toLowerCase());
       await db.crmLeadIaSugestao.create({
         data: {
           clienteId,
           leadId: lead.lead_id,
           faseAtual: lead.fase,
-          faseSugerida: sugestao.fase_sugerida,
+          faseSugerida: etapaAlvo?.etapaLabel ?? sugestao.fase_sugerida,
           resumo: sugestao.resumo,
           motivo: sugestao.motivo,
         },
       });
 
-      // Move direto, sem esperar revisão humana — exceto "Negócio concluído",
-      // que dispara evento de conversão pro Meta CAPI e fica mais caro de
-      // desfazer, então essa continua exigindo confirmação manual no /ia-teste.
-      const etapaAlvo = etapas.find((e) => e.etapaLabel.toLowerCase() === sugestao.fase_sugerida.toLowerCase());
-      if (etapaAlvo && etapaAlvo.tipoConversao !== "concluido") {
+      // Só quem está em "Novo Lead" é movido direto. "Negócio concluído" (dispara
+      // conversão pro Meta CAPI) e os leads das outras etapas esperam o "acertou"
+      // no /ia-teste; o automático das outras etapas só liga depois dessa revisão.
+      if (lead.fase === faseNovoLead && etapaAlvo && etapaAlvo.tipoConversao !== "concluido") {
         await moverFaseLead(clienteId, lead.lead_id, etapaAlvo.etapa, etapaAlvo.etapaLabel);
       }
-
-      processados++;
+      return true;
     } catch (e) {
       // Um lead com falha (ex: Claude devolveu resposta incompleta) não derruba o lote inteiro —
       // ele continua sem sugestão e é pego de novo na próxima vez que o lote rodar.
       console.error(`Falha ao classificar lead ${lead.lead_id}:`, e);
+      return false;
     }
+  }
+
+  // Alguns por vez: 100+ leads em sequência passariam do limite de 5 min da chamada do n8n.
+  let processados = 0;
+  for (let i = 0; i < leads.length; i += SIMULTANEOS) {
+    const feitos = await Promise.all(leads.slice(i, i + SIMULTANEOS).map(processar));
+    processados += feitos.filter(Boolean).length;
   }
 
   return { processados };
