@@ -39,13 +39,18 @@ export default async function IaTestePage({ params }: Props) {
     ORDER BY s.criado_em DESC
   `;
 
-  const pendentes = sugestoes.filter((s) => !s.revisado).length;
+  // Só a tentativa mais recente de cada lead conta como pendente/erro (vem ordenado
+  // da mais nova pra mais antiga); as anteriores ficam só no histórico.
+  const vistos = new Set<string>();
+  const ultimas = sugestoes.filter((s) => !vistos.has(s.lead_id) && vistos.add(s.lead_id));
+
+  const pendentes = ultimas.filter((s) => !s.revisado).length;
   const acertos = sugestoes.filter((s) => s.revisado && s.correto).length;
-  const erros = sugestoes.filter((s) => s.revisado && s.correto === false).length;
+  const erros = ultimas.filter((s) => s.revisado && s.correto === false).length;
 
   // Acertos já foram movidos de verdade no CRM — somem daqui; só ficam
   // pendentes (ainda não revisados) e erros (aguardando reclassificação).
-  const lista = sugestoes
+  const lista = ultimas
     .filter((s) => !(s.revisado && s.correto === true))
     .map((s) => ({
       id: s.id,
