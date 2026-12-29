@@ -1,8 +1,13 @@
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
+import { buscarLabelNovoLead } from "@/lib/crm-ia-classificacao";
 import { RodarLoteButton, IaTesteList } from "./_ia-teste-client";
 
 export const dynamic = "force-dynamic";
+
+// Até 22/12/2026 os erros eram apagados antes de reclassificar, então contar esse
+// período daria uma taxa de acerto falsa, perto de 100%.
+const INICIO_TAXA = new Date("2026-12-23T00:00:00-03:00");
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -17,6 +22,7 @@ type Row = {
   correto: boolean | null;
   anotacao: string | null;
   lead_nome: string | null;
+  criado_em: Date;
 };
 
 export default async function IaTestePage({ params }: Props) {
@@ -32,7 +38,7 @@ export default async function IaTestePage({ params }: Props) {
 
   const sugestoes = await db.$queryRaw<Row[]>`
     SELECT s.id, s.lead_id, s.fase_atual, s.fase_sugerida, s.resumo, s.motivo, s.revisado, s.correto, s.anotacao,
-           fl.lead_nome
+           s.criado_em, fl.lead_nome
     FROM crm_lead_ia_sugestoes s
     LEFT JOIN fb_leads fl ON fl.lead_id = s.lead_id AND lower(fl.client_key) = lower(${cliente.n8nClientKey})
     WHERE s.cliente_id = ${clienteId}
@@ -47,6 +53,23 @@ export default async function IaTestePage({ params }: Props) {
   const pendentes = ultimas.filter((s) => !s.revisado).length;
   const acertos = sugestoes.filter((s) => s.revisado && s.correto).length;
   const erros = ultimas.filter((s) => s.revisado && s.correto === false).length;
+
+  // Dois grupos: "Novo Lead" já é automático; o resto (triagem em diante) ainda está
+  // em teste. Conta pela etapa em que o lead estava quando a IA avaliou.
+  const faseNovoLead = await buscarLabelNovoLead(clienteId);
+  const taxas = [
+    { titulo: "Novo Lead", detalhe: "automático", doGrupo: (s: Row) => s.fase_atual === faseNovoLead },
+    { titulo: "Triagem em diante", detalhe: "em teste", doGrupo: (s: Row) => s.fase_atual !== faseNovoLead },
+  ].map(({ titulo, detalhe, doGrupo }) => {
+    const revisadas = sugestoes.filter((s) => s.criado_em >= INICIO_TAXA && s.revisado && doGrupo(s));
+    return {
+      titulo,
+      detalhe,
+      revisadas: revisadas.length,
+      certas: revisadas.filter((s) => s.correto).length,
+      aRevisar: ultimas.filter((s) => !s.revisado && doGrupo(s)).length,
+    };
+  });
 
   // Acertos já foram movidos de verdade no CRM — somem daqui; só ficam
   // pendentes (ainda não revisados) e erros (aguardando reclassificação).
@@ -75,6 +98,29 @@ export default async function IaTestePage({ params }: Props) {
           </p>
         </div>
         <RodarLoteButton clienteId={clienteId} />
+      </div>
+
+      <div>
+        <p className="mb-2 text-xs text-neutral-500">
+          Taxa de acerto da IA desde {INICIO_TAXA.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
+        </p>
+        <ul className="flex flex-wrap gap-3">
+          {taxas.map((t) => (
+            <li key={t.titulo} className="min-w-56 rounded-xl border border-neutral-200 bg-white px-4 py-3">
+              <p className="text-sm font-medium text-neutral-700">
+                {t.titulo} <span className="text-xs font-normal text-neutral-500">({t.detalhe})</span>
+              </p>
+              <p className="text-2xl font-semibold text-neutral-900">
+                {t.revisadas > 0 ? `${Math.round((t.certas / t.revisadas) * 100)}%` : "—"}
+              </p>
+              <p className="text-xs text-neutral-500">
+                {t.revisadas > 0
+                  ? `${t.certas} certas · ${t.revisadas - t.certas} erradas · ${t.aRevisar} para revisar`
+                  : `nenhuma revisada · ${t.aRevisar} para revisar`}
+              </p>
+            </li>
+          ))}
+        </ul>
       </div>
 
       <IaTesteList clienteId={clienteId} sugestoes={lista} />
