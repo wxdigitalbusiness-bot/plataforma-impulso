@@ -4,6 +4,8 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { rodarLote, marcarSugestao, desfazerSugestao } from "./_actions";
 import { MsgBubble } from "@/components/crm/msg-bubble";
+import type { ValorFechado } from "@/lib/comprovantes";
+import { formatarBRL, parseValorBR } from "@/lib/valor-br";
 
 export function RodarLoteButton({ clienteId }: { clienteId: number }) {
   const router = useRouter();
@@ -41,6 +43,7 @@ export type Sugestao = {
   leadNome: string;
   faseAtual: string;
   faseSugerida: string;
+  ehVenda: boolean;
   resumo: string;
   motivo: string;
   revisado: boolean;
@@ -129,6 +132,93 @@ function ConversaScroll({ clienteId, leadId }: { clienteId: number; leadId: stri
   );
 }
 
+function ValorDaVenda({
+  clienteId,
+  leadId,
+  valor,
+  setValor,
+  onCarregado,
+}: {
+  clienteId: number;
+  leadId: string;
+  valor: string;
+  setValor: (v: string) => void;
+  onCarregado: () => void;
+}) {
+  const [dados, setDados] = useState<ValorFechado | null>(null);
+  const [falhou, setFalhou] = useState(false);
+
+  useEffect(() => {
+    let cancelado = false;
+    fetch(`/api/crm/${clienteId}/leads/${leadId}/valor-fechado`)
+      .then((res) => (res.ok ? (res.json() as Promise<ValorFechado>) : Promise.reject(res.status)))
+      .then((d) => {
+        if (cancelado) return;
+        setDados(d);
+        if (d.sugestao?.valor) setValor(d.sugestao.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      })
+      .catch(() => {
+        if (!cancelado) setFalhou(true);
+      })
+      .finally(() => {
+        if (!cancelado) onCarregado();
+      });
+    return () => {
+      cancelado = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clienteId, leadId]);
+
+  if (!dados && !falhou) return <p className="mb-3 text-xs text-neutral-500">Procurando o valor e os comprovantes...</p>;
+
+  const total = dados?.jaLancado ?? parseValorBR(valor);
+  const pago = dados?.pagamentos.reduce((s, p) => s + p.valor, 0) ?? 0;
+
+  return (
+    <div className="mb-3 space-y-1.5 rounded-lg bg-neutral-50 p-3 text-xs text-neutral-600">
+      {dados?.jaLancado ? (
+        <p>
+          Valor já lançado no CRM: <strong>{formatarBRL(dados.jaLancado)}</strong>. Para mudar, abra a conversa do lead.
+        </p>
+      ) : (
+        <>
+          <label className="flex items-center gap-2">
+            <span className="font-medium">Valor total da festa: R$</span>
+            <input
+              value={valor}
+              onChange={(e) => setValor(e.target.value)}
+              inputMode="decimal"
+              placeholder="0,00"
+              className="w-28 rounded border border-neutral-300 bg-white px-2 py-1 text-sm outline-none focus:border-violet-500"
+            />
+          </label>
+          {valor.trim() && total === null && <p className="text-red-600">Valor inválido. Use o formato 2.535,00.</p>}
+          {dados?.sugestao?.valor && dados.sugestao.trecho && <p>Trecho da conversa: &ldquo;{dados.sugestao.trecho}&rdquo;</p>}
+          {!dados?.sugestao?.valor && <p>A IA não achou o valor com segurança. Digite, ou deixe em branco.</p>}
+        </>
+      )}
+      {pago > 0 ? (
+        <p>
+          Comprovantes lidos:{" "}
+          {dados?.pagamentos
+            .map((p) => `${formatarBRL(p.valor)} (${new Date(p.data).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })})`)
+            .join(" + ")}
+          {total !== null && (
+            <strong>
+              {" "}
+              = {Math.round((pago / total) * 100)}% do total
+              {pago < total && ` · falta ${formatarBRL(total - pago)}`}
+              {pago > total && " · passou do total, confira"}
+            </strong>
+          )}
+        </p>
+      ) : (
+        <p>Nenhum comprovante lido.</p>
+      )}
+    </div>
+  );
+}
+
 function SugestaoDetail({
   clienteId,
   s,
@@ -143,11 +233,15 @@ function SugestaoDetail({
   const [pending, startTransition] = useTransition();
   const [anotando, setAnotando] = useState(false);
   const [texto, setTexto] = useState("");
+  const [valor, setValor] = useState("");
+  // Segura o "acertou" até o valor chegar, senão a venda seria aprovada sem ele.
+  const [buscandoValor, setBuscandoValor] = useState(s.ehVenda && !s.revisado);
+  const valorInvalido = valor.trim() !== "" && parseValorBR(valor) === null;
   const mudouFase = s.faseAtual !== s.faseSugerida;
 
   function avaliar(ok: boolean, nota: string) {
     startTransition(async () => {
-      await marcarSugestao(s.id, clienteId, ok, nota);
+      await marcarSugestao(s.id, clienteId, ok, nota, ok ? valor : "");
       setAnotando(false);
       setTexto("");
       onAvaliado();
@@ -183,6 +277,9 @@ function SugestaoDetail({
       <ConversaScroll key={s.leadId} clienteId={clienteId} leadId={s.leadId} />
 
       <div className="shrink-0 border-t border-neutral-100 p-4">
+        {s.ehVenda && !s.revisado && !anotando && (
+          <ValorDaVenda clienteId={clienteId} leadId={s.leadId} valor={valor} setValor={setValor} onCarregado={() => setBuscandoValor(false)} />
+        )}
         {s.revisado ? (
           <div className="flex items-center justify-between gap-3">
             <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.correto ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
@@ -214,7 +311,7 @@ function SugestaoDetail({
           </div>
         ) : (
           <div className="flex justify-end gap-2">
-            <button type="button" disabled={pending} onClick={() => avaliar(true, "")} className="rounded-full bg-green-50 px-3 py-1 text-xs font-medium text-green-700 hover:bg-green-100">
+            <button type="button" disabled={pending || buscandoValor || valorInvalido} onClick={() => avaliar(true, "")} className="rounded-full bg-green-50 px-3 py-1 text-xs font-medium text-green-700 hover:bg-green-100 disabled:opacity-50">
               ✅ acertou
             </button>
             <button type="button" disabled={pending} onClick={() => setAnotando(true)} className="rounded-full bg-red-50 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-100">
@@ -256,7 +353,7 @@ export function IaTesteList({ clienteId, sugestoes }: { clienteId: number; suges
       </ul>
       <div className="min-w-0 flex-1">
         {selected ? (
-          <SugestaoDetail clienteId={clienteId} s={selected} onAvaliado={() => onAvaliado(selected.id)} onDesfeito={() => router.refresh()} />
+          <SugestaoDetail key={selected.id} clienteId={clienteId} s={selected} onAvaliado={() => onAvaliado(selected.id)} onDesfeito={() => router.refresh()} />
         ) : (
           <p className="text-sm text-neutral-400">Selecione um lead na lista.</p>
         )}

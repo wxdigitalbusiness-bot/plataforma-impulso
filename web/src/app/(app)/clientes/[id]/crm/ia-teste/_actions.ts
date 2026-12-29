@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { rodarLoteClassificacaoIA } from "@/lib/crm-ia-classificacao";
 import { moverFaseLead } from "@/lib/crm-lead-fase";
+import { lancarValorFechado } from "@/lib/comprovantes";
+import { parseValorBR } from "@/lib/valor-br";
 
 type Result = { ok: true; processados?: number } | { ok: false; erro: string };
 
@@ -17,7 +19,10 @@ export async function rodarLote(clienteId: number): Promise<Result> {
   }
 }
 
-export async function marcarSugestao(id: number, clienteId: number, correto: boolean, anotacao: string): Promise<void> {
+export async function marcarSugestao(id: number, clienteId: number, correto: boolean, anotacao: string, valorTexto = ""): Promise<void> {
+  const valor = valorTexto.trim() ? parseValorBR(valorTexto) : null;
+  if (valorTexto.trim() && valor === null) throw new Error("Valor inválido.");
+
   const sugestao = await db.crmLeadIaSugestao.update({
     where: { id },
     data: { revisado: true, correto, anotacao: anotacao || null },
@@ -29,10 +34,10 @@ export async function marcarSugestao(id: number, clienteId: number, correto: boo
   // recebe a grafia canônica.
   const etapaSugerida = await db.clienteCrmWebhook.findFirst({
     where: { clienteId, etapaLabel: { equals: sugestao.faseSugerida, mode: "insensitive" } },
-    select: { etapa: true, etapaLabel: true },
+    select: { etapa: true, etapaLabel: true, tipoConversao: true },
   });
-  const leadAtual = await db.$queryRaw<{ fase: string }[]>`
-    SELECT fl.fase FROM fb_leads fl
+  const leadAtual = await db.$queryRaw<{ fase: string; client_key: string }[]>`
+    SELECT fl.fase, fl.client_key FROM fb_leads fl
     JOIN clientes c ON lower(c.n8n_client_key) = lower(fl.client_key)
     WHERE c.id = ${clienteId} AND fl.lead_id = ${sugestao.leadId}
     LIMIT 1
@@ -41,6 +46,9 @@ export async function marcarSugestao(id: number, clienteId: number, correto: boo
   const faseHoje = leadAtual[0]?.fase;
 
   if (correto) {
+    if (valor !== null && leadAtual[0] && etapaSugerida?.tipoConversao === "concluido") {
+      await lancarValorFechado(leadAtual[0].client_key, sugestao.leadId, valor);
+    }
     // Leads que estavam em "Novo Lead" já foram movidos pela rotina (ver
     // rodarLoteClassificacaoIA); "Negócio concluído" e os das outras etapas
     // esperam esse aval aqui. Só move se a fase ainda for a mesma de quando a IA

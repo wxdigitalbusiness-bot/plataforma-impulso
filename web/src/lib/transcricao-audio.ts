@@ -1,18 +1,24 @@
 import { db } from "@/lib/db";
 import { EVOLUTION_API_URL, evoHeaders } from "@/lib/whatsapp-sessions";
 
-type AudioMsgRow = { id: bigint; evolution_msg_id: string | null; de: string };
+// O WhatsApp apaga a mídia do servidor em poucas semanas (nada com mais de 28 dias baixou no
+// teste de dez/2026). Insistir nas antigas só atrasa a rodada: ~5s de falha por arquivo.
+export const DIAS_MIDIA_DISPONIVEL = 30;
 
-async function buscarAudioBase64(
+type MidiaMsgRow = { evolution_msg_id: string | null; de: string };
+type AudioMsgRow = MidiaMsgRow & { id: bigint };
+
+export async function baixarMidiaBase64(
   evolutionInstance: string,
   leadId: string,
-  msg: AudioMsgRow
+  msg: MidiaMsgRow
 ): Promise<{ base64: string; mimetype: string } | null> {
   if (!msg.evolution_msg_id) return null;
   const res = await fetch(
     `${EVOLUTION_API_URL}/chat/getBase64FromMediaMessage/${encodeURIComponent(evolutionInstance)}`,
     {
       method: "POST",
+      signal: AbortSignal.timeout(30_000),
       headers: { ...evoHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({
         message: {
@@ -24,7 +30,7 @@ async function buscarAudioBase64(
   );
   if (!res.ok) return null;
   const data = (await res.json()) as { base64?: string; mimetype?: string };
-  return data.base64 ? { base64: data.base64, mimetype: data.mimetype ?? "audio/ogg" } : null;
+  return data.base64 ? { base64: data.base64, mimetype: data.mimetype ?? "" } : null;
 }
 
 async function transcreverComWhisper(buffer: Buffer, mimetype: string): Promise<string | null> {
@@ -48,7 +54,7 @@ async function transcreverComWhisper(buffer: Buffer, mimetype: string): Promise<
 }
 
 /**
- * Transcreve e cacheia (coluna crm_mensagens.transcricao) todos os áudios do lead ainda não
+ * Transcreve e cacheia (coluna crm_mensagens.transcricao) os áudios recentes do lead ainda não
  * transcritos. Falha por mensagem nunca derruba o lote — a classificação segue com "[audio]".
  */
 export async function transcreverAudiosDoLead(
@@ -60,12 +66,13 @@ export async function transcreverAudiosDoLead(
     SELECT id, evolution_msg_id, de FROM crm_mensagens
     WHERE lower(client_key) = lower(${clientKey}) AND lead_id = ${leadId}
       AND tipo = 'audio' AND transcricao IS NULL
+      AND recebida_em > now() - make_interval(days => ${DIAS_MIDIA_DISPONIVEL}::int)
   `;
   for (const msg of audios) {
     try {
-      const audio = await buscarAudioBase64(evolutionInstance, leadId, msg);
+      const audio = await baixarMidiaBase64(evolutionInstance, leadId, msg);
       if (!audio) continue;
-      const texto = await transcreverComWhisper(Buffer.from(audio.base64, "base64"), audio.mimetype);
+      const texto = await transcreverComWhisper(Buffer.from(audio.base64, "base64"), audio.mimetype || "audio/ogg");
       if (!texto) continue;
       await db.$executeRaw`UPDATE crm_mensagens SET transcricao = ${texto} WHERE id = ${msg.id}`;
     } catch (e) {

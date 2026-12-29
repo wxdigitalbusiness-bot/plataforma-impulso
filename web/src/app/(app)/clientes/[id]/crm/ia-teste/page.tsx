@@ -40,7 +40,7 @@ export default async function IaTestePage({ params }: Props) {
            s.criado_em, fl.lead_nome
     FROM crm_lead_ia_sugestoes s
     LEFT JOIN fb_leads fl ON fl.lead_id = s.lead_id AND lower(fl.client_key) = lower(${cliente.n8nClientKey})
-    WHERE s.cliente_id = ${clienteId}
+    WHERE s.cliente_id = ${clienteId} AND fl.eh_colaborador IS NOT TRUE
     ORDER BY s.criado_em DESC
   `;
 
@@ -57,7 +57,7 @@ export default async function IaTestePage({ params }: Props) {
   // na ordem das colunas do Kanban; etapas que não existem mais vão pro fim.
   const etapas = await db.clienteCrmWebhook.findMany({
     where: { clienteId },
-    select: { etapaLabel: true },
+    select: { etapaLabel: true, tipoConversao: true },
     orderBy: { posicao: "asc" },
   });
   const ordem = etapas.map((e) => e.etapaLabel);
@@ -76,6 +76,7 @@ export default async function IaTestePage({ params }: Props) {
 
   // Acertos já foram movidos de verdade no CRM — somem daqui; só ficam
   // pendentes (ainda não revisados) e erros (aguardando reclassificação).
+  const concluidas = etapas.filter((e) => e.tipoConversao === "concluido").map((e) => e.etapaLabel);
   const lista = ultimas
     .filter((s) => !(s.revisado && s.correto === true))
     .map((s) => ({
@@ -84,6 +85,7 @@ export default async function IaTestePage({ params }: Props) {
       leadNome: s.lead_nome ?? "",
       faseAtual: s.fase_atual,
       faseSugerida: s.fase_sugerida,
+      ehVenda: concluidas.includes(s.fase_sugerida),
       resumo: s.resumo,
       motivo: s.motivo,
       revisado: s.revisado,
