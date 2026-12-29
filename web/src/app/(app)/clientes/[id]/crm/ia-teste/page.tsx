@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
+import { buscarNuncaAvaliados } from "@/lib/crm-ia-classificacao";
 import { RodarLoteButton, IaTesteList } from "./_ia-teste-client";
 
 export const dynamic = "force-dynamic";
@@ -57,9 +58,10 @@ export default async function IaTestePage({ params }: Props) {
   // na ordem das colunas do Kanban; etapas que não existem mais vão pro fim.
   const etapas = await db.clienteCrmWebhook.findMany({
     where: { clienteId },
-    select: { etapaLabel: true, tipoConversao: true },
+    select: { etapa: true, etapaLabel: true, tipoConversao: true },
     orderBy: { posicao: "asc" },
   });
+  const faltam = (await buscarNuncaAvaliados(clienteId, cliente.n8nClientKey, etapas)).length;
   const ordem = etapas.map((e) => e.etapaLabel);
   const posicao = (fase: string) => (ordem.includes(fase) ? ordem.indexOf(fase) : ordem.length);
   const taxas = [...new Set(sugestoes.filter((s) => s.criado_em >= INICIO_TAXA).map((s) => s.fase_atual))]
@@ -99,7 +101,7 @@ export default async function IaTestePage({ params }: Props) {
         <div>
           <h2 className="text-lg font-semibold text-neutral-900">Classificação por IA (teste)</h2>
           <p className="text-xs text-neutral-400">
-            {sugestoes.length} classificados no total · {pendentes} pendente(s) de revisão · {erros} erro(s) aguardando reclassificação · {acertos} já movido(s) no CRM
+            {sugestoes.length} classificados no total · {pendentes} pendente(s) de revisão · {erros} erro(s) aguardando reclassificação · {acertos} já movido(s) no CRM · {faltam} ainda sem classificar
           </p>
         </div>
         <RodarLoteButton clienteId={clienteId} />

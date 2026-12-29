@@ -30,7 +30,7 @@ export function RodarLoteButton({ clienteId }: { clienteId: number }) {
         disabled={pending}
         className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-60"
       >
-        {pending ? "Classificando..." : "Rodar lote de 10"}
+        {pending ? "Classificando..." : "Rodar lote de 20"}
       </button>
       {msg && <span className="text-sm text-neutral-500">{msg}</span>}
     </div>
@@ -339,7 +339,7 @@ export function IaTesteList({ clienteId, sugestoes }: { clienteId: number; suges
   }
 
   if (sugestoes.length === 0) {
-    return <p className="text-sm text-neutral-400">Nenhuma classificação ainda. Clique em &quot;Rodar lote de 10&quot;.</p>;
+    return <p className="text-sm text-neutral-400">Nenhuma classificação ainda. Clique em &quot;Rodar lote de 20&quot;.</p>;
   }
 
   return (

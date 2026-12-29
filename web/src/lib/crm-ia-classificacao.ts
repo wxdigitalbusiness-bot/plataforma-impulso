@@ -26,7 +26,7 @@ async function buscarLabelNovoLead(clienteId: number): Promise<string> {
 }
 
 // Quantas sugestões de outras etapas podem ficar esperando revisão antes de
-// pararmos de puxar leads antigos da triagem (o dono revisa de 100 em 100).
+// pararmos de puxar leads nunca avaliados (o dono revisa de 100 em 100).
 const MAX_PENDENTES_REVISAO = 100;
 
 // Em "Novo Lead", elegível = nunca classificado; OU a última sugestão foi marcada
@@ -98,26 +98,32 @@ async function buscarLeadsElegiveis(
   `;
 }
 
-/** Leads parados na triagem que a IA nunca avaliou, do mais recente pro mais antigo. */
-async function buscarTriagemNuncaAvaliada(
+/**
+ * Leads já fora de "Novo Lead" que a IA nunca avaliou, mesmo sem mensagem nova: triagem
+ * primeiro, depois as outras etapas, do mais recente pro mais antigo. As etapas de venda
+ * ficam de fora: já são o fim do funil e a conversão delas já foi enviada.
+ */
+export async function buscarNuncaAvaliados(
   clienteId: number,
   clientKey: string,
-  faseTriagem: string,
-  jaNoLote: string[],
-  limite: number
+  etapas: { etapa: string; etapaLabel: string; tipoConversao: string | null }[],
+  jaNoLote: string[] = [],
+  limite: number | null = null
 ): Promise<LeadParaClassificar[]> {
+  const fasesForaDaFila = etapas.filter((e) => e.etapa === "novo_lead" || e.tipoConversao === "concluido").map((e) => e.etapaLabel);
+  const faseTriagem = etapas.find((e) => e.etapa === "triagem")?.etapaLabel ?? "";
   return db.$queryRaw<LeadParaClassificar[]>`
     SELECT fl.lead_id, fl.lead_nome, fl.fase
     FROM fb_leads fl
     WHERE lower(fl.client_key) = lower(${clientKey})
       AND fl.eh_colaborador IS NOT TRUE
-      AND fl.fase = ${faseTriagem}
+      AND fl.fase <> ALL(${fasesForaDaFila}::text[])
       AND fl.lead_id <> ALL(${jaNoLote}::text[])
       AND NOT EXISTS (
         SELECT 1 FROM crm_lead_ia_sugestoes s WHERE s.cliente_id = ${clienteId} AND s.lead_id = fl.lead_id
       )
-    ORDER BY fl.created_at DESC
-    LIMIT ${limite}
+    ORDER BY (fl.fase = ${faseTriagem}) DESC, fl.created_at DESC
+    LIMIT ${limite}::int
   `;
 }
 
@@ -125,8 +131,7 @@ async function montarLote(clienteId: number, clientKey: string, etapas: EtapaInf
   const fasesConcluidas = etapas.filter((e) => e.tipoConversao === "concluido").map((e) => e.etapaLabel);
   const leads = await buscarLeadsElegiveis(clienteId, clientKey, faseNovoLead, fasesConcluidas);
 
-  const faseTriagem = etapas.find((e) => e.etapa === "triagem")?.etapaLabel;
-  if (!faseTriagem || leads.length >= TAMANHO_LOTE) return leads;
+  if (leads.length >= TAMANHO_LOTE) return leads;
 
   const pendentes = await db.crmLeadIaSugestao.count({
     where: { clienteId, revisado: false, faseAtual: { not: faseNovoLead } },
@@ -134,7 +139,7 @@ async function montarLote(clienteId: number, clientKey: string, etapas: EtapaInf
   const vagas = MAX_PENDENTES_REVISAO - pendentes - leads.filter((l) => l.fase !== faseNovoLead).length;
   const limite = Math.min(TAMANHO_LOTE - leads.length, vagas);
   if (limite <= 0) return leads;
-  const antigos = await buscarTriagemNuncaAvaliada(clienteId, clientKey, faseTriagem, leads.map((l) => l.lead_id), limite);
+  const antigos = await buscarNuncaAvaliados(clienteId, clientKey, etapas, leads.map((l) => l.lead_id), limite);
   return [...leads, ...antigos];
 }
 
