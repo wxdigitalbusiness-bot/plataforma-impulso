@@ -20,7 +20,7 @@ async function buscarEtapas(clienteId: number): Promise<EtapaInfo[]> {
 }
 
 /** Fase que representa "lead novo, ainda sem triagem humana" — é o que o dono chama de "não classificado". */
-export async function buscarLabelNovoLead(clienteId: number): Promise<string> {
+async function buscarLabelNovoLead(clienteId: number): Promise<string> {
   const row = await db.clienteCrmWebhook.findFirst({ where: { clienteId, etapa: "novo_lead" }, select: { etapaLabel: true } });
   return row?.etapaLabel ?? "Novo Lead";
 }
