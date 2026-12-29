@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { buscarLabelNovoLead } from "@/lib/crm-ia-classificacao";
 import { RodarLoteButton, IaTesteList } from "./_ia-teste-client";
 
 export const dynamic = "force-dynamic";
@@ -54,22 +53,26 @@ export default async function IaTestePage({ params }: Props) {
   const acertos = sugestoes.filter((s) => s.revisado && s.correto).length;
   const erros = ultimas.filter((s) => s.revisado && s.correto === false).length;
 
-  // Dois grupos: "Novo Lead" já é automático; o resto (triagem em diante) ainda está
-  // em teste. Conta pela etapa em que o lead estava quando a IA avaliou.
-  const faseNovoLead = await buscarLabelNovoLead(clienteId);
-  const taxas = [
-    { titulo: "Novo Lead", detalhe: "automático", doGrupo: (s: Row) => s.fase_atual === faseNovoLead },
-    { titulo: "Triagem em diante", detalhe: "em teste", doGrupo: (s: Row) => s.fase_atual !== faseNovoLead },
-  ].map(({ titulo, detalhe, doGrupo }) => {
-    const revisadas = sugestoes.filter((s) => s.criado_em >= INICIO_TAXA && s.revisado && doGrupo(s));
-    return {
-      titulo,
-      detalhe,
-      revisadas: revisadas.length,
-      certas: revisadas.filter((s) => s.correto).length,
-      aRevisar: ultimas.filter((s) => !s.revisado && doGrupo(s)).length,
-    };
+  // Taxa de acerto por etapa de origem (onde o lead estava quando a IA avaliou),
+  // na ordem das colunas do Kanban; etapas que não existem mais vão pro fim.
+  const etapas = await db.clienteCrmWebhook.findMany({
+    where: { clienteId },
+    select: { etapaLabel: true },
+    orderBy: { posicao: "asc" },
   });
+  const ordem = etapas.map((e) => e.etapaLabel);
+  const posicao = (fase: string) => (ordem.includes(fase) ? ordem.indexOf(fase) : ordem.length);
+  const taxas = [...new Set(sugestoes.filter((s) => s.criado_em >= INICIO_TAXA).map((s) => s.fase_atual))]
+    .sort((a, b) => posicao(a) - posicao(b))
+    .map((fase) => {
+      const revisadas = sugestoes.filter((s) => s.criado_em >= INICIO_TAXA && s.fase_atual === fase && s.revisado);
+      return {
+        fase,
+        revisadas: revisadas.length,
+        certas: revisadas.filter((s) => s.correto).length,
+        aRevisar: ultimas.filter((s) => s.fase_atual === fase && !s.revisado).length,
+      };
+    });
 
   // Acertos já foram movidos de verdade no CRM — somem daqui; só ficam
   // pendentes (ainda não revisados) e erros (aguardando reclassificação).
@@ -100,28 +103,27 @@ export default async function IaTestePage({ params }: Props) {
         <RodarLoteButton clienteId={clienteId} />
       </div>
 
-      <div>
-        <p className="mb-2 text-xs text-neutral-500">
-          Taxa de acerto da IA desde {INICIO_TAXA.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
-        </p>
-        <ul className="flex flex-wrap gap-3">
-          {taxas.map((t) => (
-            <li key={t.titulo} className="min-w-56 rounded-xl border border-neutral-200 bg-white px-4 py-3">
-              <p className="text-sm font-medium text-neutral-700">
-                {t.titulo} <span className="text-xs font-normal text-neutral-500">({t.detalhe})</span>
-              </p>
-              <p className="text-2xl font-semibold text-neutral-900">
-                {t.revisadas > 0 ? `${Math.round((t.certas / t.revisadas) * 100)}%` : "—"}
-              </p>
-              <p className="text-xs text-neutral-500">
-                {t.revisadas > 0
-                  ? `${t.certas} certas · ${t.revisadas - t.certas} erradas · ${t.aRevisar} para revisar`
-                  : `nenhuma revisada · ${t.aRevisar} para revisar`}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {taxas.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs text-neutral-500">
+            Taxa de acerto por etapa em que o lead estava, desde {INICIO_TAXA.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
+          </p>
+          <ul className="flex flex-wrap gap-2">
+            {taxas.map((t) => (
+              <li key={t.fase} className="min-w-36 rounded-xl border border-neutral-200 bg-white px-3 py-2">
+                <p className="text-xs font-medium text-neutral-600">{t.fase}</p>
+                <p className="text-xl font-semibold text-neutral-900">
+                  {t.revisadas > 0 ? `${Math.round((t.certas / t.revisadas) * 100)}%` : "—"}
+                </p>
+                <p className="text-[11px] text-neutral-500">
+                  {t.revisadas > 0 ? `${t.certas} de ${t.revisadas} certas` : "nenhuma revisada"}
+                </p>
+                {t.aRevisar > 0 && <p className="text-[11px] text-amber-600">{t.aRevisar} para revisar</p>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <IaTesteList clienteId={clienteId} sugestoes={lista} />
     </div>
