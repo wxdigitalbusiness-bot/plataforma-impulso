@@ -5,7 +5,8 @@ const ANTHROPIC_MODEL = "claude-haiku-5-5";
 
 export async function classificarComClaude<T>(opts: {
   system: string;
-  prompt: string;
+  // Texto, ou blocos de conteúdo quando há imagem/PDF junto.
+  prompt: string | Record<string, unknown>[];
   toolName: string;
   toolDescription: string;
   inputSchema: Record<string, unknown>;

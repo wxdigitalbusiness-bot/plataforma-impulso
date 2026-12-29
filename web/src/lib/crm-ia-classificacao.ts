@@ -2,11 +2,11 @@ import { db } from "@/lib/db";
 import { classificarComClaude } from "@/lib/claude";
 import { transcreverAudiosDoLead } from "@/lib/transcricao-audio";
 import { moverFaseLead } from "@/lib/crm-lead-fase";
+import { buscarConversa } from "@/lib/crm-conversa";
 
 const TAMANHO_LOTE = 20;
 const SIMULTANEOS = 4;
 
-type MensagemRow = { de: string; conteudo: string | null; tipo: string; transcricao: string | null };
 type LeadParaClassificar = { lead_id: string; lead_nome: string; fase: string };
 
 type EtapaInfo = { etapa: string; etapaLabel: string; descricao: string | null; tipoConversao: string | null };
@@ -56,6 +56,7 @@ async function buscarLeadsElegiveis(
       WHERE h.lead_id = fl.lead_id AND lower(h.client_key) = lower(${clientKey})
     ) etapa ON true
     WHERE lower(fl.client_key) = lower(${clientKey})
+      AND fl.eh_colaborador IS NOT TRUE
       AND (
         (
           fl.fase = ${faseNovoLead}
@@ -109,6 +110,7 @@ async function buscarTriagemNuncaAvaliada(
     SELECT fl.lead_id, fl.lead_nome, fl.fase
     FROM fb_leads fl
     WHERE lower(fl.client_key) = lower(${clientKey})
+      AND fl.eh_colaborador IS NOT TRUE
       AND fl.fase = ${faseTriagem}
       AND fl.lead_id <> ALL(${jaNoLote}::text[])
       AND NOT EXISTS (
@@ -134,21 +136,6 @@ async function montarLote(clienteId: number, clientKey: string, etapas: EtapaInf
   if (limite <= 0) return leads;
   const antigos = await buscarTriagemNuncaAvaliada(clienteId, clientKey, faseTriagem, leads.map((l) => l.lead_id), limite);
   return [...leads, ...antigos];
-}
-
-async function buscarConversa(clientKey: string, leadId: string): Promise<string> {
-  const msgs = await db.$queryRaw<MensagemRow[]>`
-    SELECT de, conteudo, tipo, transcricao FROM crm_mensagens
-    WHERE lower(client_key) = lower(${clientKey}) AND lead_id = ${leadId}
-    ORDER BY recebida_em ASC
-  `;
-  if (msgs.length === 0) return "(sem mensagens registradas)";
-  return msgs
-    .map((m) => {
-      const texto = m.conteudo ?? (m.tipo === "audio" ? m.transcricao : null);
-      return `${m.de}: ${texto ?? `[${m.tipo}]`}`;
-    })
-    .join("\n");
 }
 
 type Correcao = { leadId: string; faseSugerida: string; resumo: string; anotacao: string | null };
@@ -318,6 +305,7 @@ async function buscarTriagemSemResposta(clienteId: number, clientKey: string, fa
       LIMIT 1
     ) ultima ON ultima.revisado = true AND ultima.correto = true AND lower(ultima.fase_sugerida) = lower(${faseTriagem})
     WHERE lower(fl.client_key) = lower(${clientKey})
+      AND fl.eh_colaborador IS NOT TRUE
       AND fl.fase = ${faseTriagem}
       AND coalesce(
         (SELECT max(m.recebida_em) FROM crm_mensagens m
