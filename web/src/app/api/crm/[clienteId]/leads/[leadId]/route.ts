@@ -82,21 +82,30 @@ export async function PATCH(
 
   const body = await req.json() as { observacoes?: string | null; valor_negociacao?: number | null };
 
-  await db.$executeRaw`
-    UPDATE fb_leads
-    SET
-      observacoes      = ${body.observacoes ?? null},
-      valor_negociacao = ${body.valor_negociacao ?? null}
-    WHERE lead_id = ${leadId} AND lower(client_key) = lower(${clientKey})
-  `;
+  const valor = body.valor_negociacao ?? null;
 
-  // Registra histórico quando um valor for informado
-  if (body.valor_negociacao != null && body.valor_negociacao > 0) {
-    await db.$executeRaw`
+  await db.$transaction([
+    // Só entra no histórico quando o valor mudou: o painel manda o valor junto com as
+    // observações, e Resultados soma o histórico. Precisa rodar antes do UPDATE; o
+    // FOR UPDATE faz um segundo clique esperar o primeiro e enxergar o valor já gravado.
+    db.$executeRaw`
       INSERT INTO crm_historico_negociacao (lead_id, client_key, valor)
-      VALUES (${leadId}, ${clientKey}, ${body.valor_negociacao})
-    `;
-  }
+      SELECT lead_id, ${clientKey}, ${valor}::numeric
+      FROM fb_leads
+      WHERE lead_id = ${leadId} AND lower(client_key) = lower(${clientKey})
+        AND ${valor}::numeric > 0
+        AND valor_negociacao IS DISTINCT FROM ${valor}::numeric
+      LIMIT 1
+      FOR UPDATE
+    `,
+    db.$executeRaw`
+      UPDATE fb_leads
+      SET
+        observacoes      = ${body.observacoes ?? null},
+        valor_negociacao = ${valor}::numeric
+      WHERE lead_id = ${leadId} AND lower(client_key) = lower(${clientKey})
+    `,
+  ]);
 
   return NextResponse.json({ ok: true });
 }
