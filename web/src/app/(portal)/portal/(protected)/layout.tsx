@@ -3,7 +3,7 @@ import { getPortalSession } from "@/lib/portal-session";
 import { ABAS_PERMITIDAS_PORTAL } from "@/lib/portal-acesso";
 import { logoutPortal } from "../_logout-action";
 import { db } from "@/lib/db";
-import Link from "next/link";
+import { PortalNav } from "./_nav";
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const session = await getPortalSession();
@@ -99,30 +99,7 @@ export default async function PortalLayout({ children }: { children: React.React
           </form>
         </div>
 
-        <nav className="hidden items-center gap-1 border-t border-neutral-100 px-6 py-2 md:flex">
-          {navFinal.map((n) => (
-            <Link
-              key={n.href}
-              href={n.href}
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900"
-            >
-              {n.label}
-            </Link>
-          ))}
-        </nav>
-
-        {/* Mobile nav */}
-        <div className="flex gap-1 overflow-x-auto border-t border-neutral-100 px-4 py-2 md:hidden">
-          {navFinal.map((n) => (
-            <Link
-              key={n.href}
-              href={n.href}
-              className="shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-neutral-600 hover:bg-neutral-100"
-            >
-              {n.label}
-            </Link>
-          ))}
-        </div>
+        <PortalNav itens={navFinal} />
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>

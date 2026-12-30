@@ -43,17 +43,10 @@ export default async function PortalEventosPage() {
   }));
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-neutral-900">Eventos</h2>
-        <span className="text-xs text-neutral-400">
-          {eventos.length} {eventos.length === 1 ? "evento" : "eventos"}
-        </span>
-      </div>
-      <EventosPortalList
-        eventos={eventos} podeVerValor={podeVerValor} podeEditar={podeEditar}
-        pizzaiolosConhecidos={equipe.pizzaiolos} garconsConhecidos={equipe.garcons}
-      />
-    </div>
+    <EventosPortalList
+      eventos={eventos} podeVerValor={podeVerValor} podeEditar={podeEditar}
+      hoje={new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })}
+      pizzaiolosConhecidos={equipe.pizzaiolos} garconsConhecidos={equipe.garcons}
+    />
   );
 }
