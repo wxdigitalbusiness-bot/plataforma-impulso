@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   atualizarConvidadosReal, marcarPagamentoPortal,
@@ -9,6 +9,8 @@ import {
 } from "./_actions";
 import { EnderecoField, EnderecoView } from "@/components/eventos/endereco";
 import { NomesField, NomesView } from "@/components/eventos/nomes-field";
+import { CalendarioEventos } from "@/components/eventos/calendario";
+import { formatarDia } from "@/lib/calendario";
 
 type Item = { id: number; nomeItem: string };
 
@@ -35,10 +37,10 @@ type Evento = {
 const STATUS_OPCOES = ["confirmado", "cancelado", "concluido"];
 const STATUS_LABEL: Record<string, string> = { confirmado: "Confirmado", cancelado: "Cancelado", concluido: "Concluído" };
 
-function vazio(): EventoInput {
+function vazio(dataEvento: string): EventoInput {
   return {
     nomeContratante: "", whatsapp: "", endereco: "",
-    dataEvento: "", horaInicio: "", horaFim: "", qtdConvidados: null,
+    dataEvento, horaInicio: "", horaFim: "", qtdConvidados: null,
     valorContrato: null, observacoes: "", pizzaiolos: [], garcons: [],
     itens: [{ nomeItem: "", observacao: "" }],
   };
@@ -57,12 +59,16 @@ function pagamentoInfo(e: Evento) {
 }
 
 export function EventosPortalList({
-  eventos, podeVerValor, podeEditar, pizzaiolosConhecidos, garconsConhecidos,
+  eventos, hoje, podeVerValor, podeEditar, pizzaiolosConhecidos, garconsConhecidos,
 }: {
-  eventos: Evento[]; podeVerValor: boolean; podeEditar: boolean;
+  eventos: Evento[]; hoje: string; podeVerValor: boolean; podeEditar: boolean;
   pizzaiolosConhecidos: string[]; garconsConhecidos: string[];
 }) {
   const router = useRouter();
+  const [visao, setVisao] = useState<"calendario" | "lista">("calendario");
+  const [mes, setMes] = useState(hoje.slice(0, 7));
+  const [dia, setDia] = useState(hoje);
+  const painelDia = useRef<HTMLElement>(null);
   const [editandoReal, setEditandoReal] = useState<number | null>(null);
   const [valorReal, setValorReal] = useState("");
   const [editando, setEditando] = useState<Evento | null>(null);
@@ -82,9 +88,15 @@ export function EventosPortalList({
     router.refresh();
   }
 
-  function abrirNovo() {
+  function escolherDia(d: string) {
+    setDia(d);
+    // No celular o painel fica embaixo do calendário; no computador já está à vista.
+    if (window.innerWidth < 1024) requestAnimationFrame(() => painelDia.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+  }
+
+  function abrirNovo(data: string) {
     setEditando(null);
-    setForm(vazio());
+    setForm(vazio(data));
     setErro(null);
   }
 
@@ -134,6 +146,8 @@ export function EventosPortalList({
     try {
       const r = editando ? await atualizarEventoPortal(editando.id, form) : await criarEventoPortal(form);
       if (!r.ok) { setErro(r.erro); return; }
+      setDia(form.dataEvento);
+      setMes(form.dataEvento.slice(0, 7));
       fechar();
       router.refresh();
     } finally {
@@ -152,122 +166,167 @@ export function EventosPortalList({
     router.refresh();
   }
 
-  return (
-    <div className="space-y-3">
-      {podeEditar && (
-        <button
-          onClick={abrirNovo}
-          className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700"
-        >
-          + Agendar evento
-        </button>
-      )}
+  function cartao(e: Evento) {
+    const pg = pagamentoInfo(e);
+    return (
+      <div key={e.id} className="rounded-xl border border-neutral-200 bg-white p-4">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <p className="font-semibold text-neutral-900">{e.nomeContratante}</p>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${pg.cls}`}>{pg.label}</span>
+            </div>
+            <p className="text-xs text-neutral-500">
+              {fmtData(e.dataEvento)}
+              {e.horaInicio && ` · ${e.horaInicio}${e.horaFim ? `–${e.horaFim}` : ""}`}
+              {e.whatsapp && ` · ${e.whatsapp}`}
+            </p>
+            <EnderecoView endereco={e.endereco} />
+          </div>
+          {podeEditar && (
+            <div className="flex shrink-0 items-center gap-2">
+              <select
+                value={e.status}
+                onChange={(ev) => mudarStatus(e, ev.target.value)}
+                className="rounded-lg border border-neutral-200 px-2 py-1 text-xs"
+              >
+                {STATUS_OPCOES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              </select>
+              <button onClick={() => abrirEdicao(e)} className="text-xs text-violet-600 hover:underline">Editar</button>
+              <button onClick={() => excluir(e)} className="text-xs text-red-500 hover:underline">Excluir</button>
+            </div>
+          )}
+        </div>
 
-      {eventos.length === 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-neutral-600">
+          <span>Convidados: <strong>{e.qtdConvidados ?? "—"}</strong></span>
+
+          {editandoReal === e.id ? (
+            <span className="flex items-center gap-1">
+              Compareceram:
+              <input
+                type="number" min="0" autoFocus
+                value={valorReal}
+                onChange={(ev) => setValorReal(ev.target.value)}
+                onKeyDown={(ev) => { if (ev.key === "Enter") salvarReal(e.id); }}
+                className="w-16 rounded border border-neutral-300 px-1.5 py-0.5"
+              />
+              <button onClick={() => salvarReal(e.id)} className="text-violet-600">✓</button>
+            </span>
+          ) : (
+            <button
+              onClick={() => { setEditandoReal(e.id); setValorReal(String(e.qtdConvidadosReal ?? "")); }}
+              className="rounded-full bg-neutral-100 px-2 py-0.5 hover:bg-neutral-200"
+            >
+              Compareceram: <strong>{e.qtdConvidadosReal ?? "informar"}</strong>
+            </button>
+          )}
+
+          {podeVerValor && e.valorContrato != null && (
+            <span>Valor: <strong>{e.valorContrato.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</strong></span>
+          )}
+
+          {podeVerValor ? (
+            <>
+              <button
+                onClick={() => togglePagamento(e, "sinal")}
+                className={`rounded-full px-2 py-0.5 ${e.sinalPagoEm ? "bg-emerald-50 text-emerald-700" : "bg-neutral-100 text-neutral-500"}`}
+              >
+                {e.sinalPagoEm ? "✓ Sinal pago" : "Marcar sinal pago"}
+              </button>
+              <button
+                onClick={() => togglePagamento(e, "restante")}
+                className={`rounded-full px-2 py-0.5 ${e.restantePagoEm ? "bg-emerald-50 text-emerald-700" : "bg-neutral-100 text-neutral-500"}`}
+              >
+                {e.restantePagoEm ? "✓ Restante pago" : "Marcar restante pago"}
+              </button>
+            </>
+          ) : null}
+        </div>
+
+        {e.itens.length > 0 && (
+          <ul className="mt-2 flex flex-wrap gap-1.5">
+            {e.itens.map((i) => (
+              <li key={i.id} className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs text-neutral-700">
+                {i.nomeItem}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {(e.pizzaiolos.length > 0 || e.garcons.length > 0) && (
+          <div className="mt-2 space-y-0.5">
+            <NomesView label="Pizzaiolo(s)" nomes={e.pizzaiolos} />
+            <NomesView label="Garçom(ns)" nomes={e.garcons} />
+          </div>
+        )}
+
+        {e.observacoes && <p className="mt-2 text-xs text-neutral-500">{e.observacoes}</p>}
+      </div>
+    );
+  }
+
+  const doDia = eventos
+    .filter((e) => e.dataEvento.slice(0, 10) === dia)
+    .sort((a, b) => (a.horaInicio ?? "").localeCompare(b.horaInicio ?? ""));
+  const jaNoDia = form
+    ? eventos.filter((e) => e.dataEvento.slice(0, 10) === form.dataEvento && e.id !== editando?.id && e.status !== "cancelado")
+    : [];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold text-neutral-900">Agenda de eventos</h2>
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-lg bg-neutral-200/70 p-0.5 text-sm">
+            {([["calendario", "Calendário"], ["lista", "Lista"]] as const).map(([v, label]) => (
+              <button
+                key={v} type="button" onClick={() => setVisao(v)} aria-pressed={visao === v}
+                className={`rounded-md px-3 py-1.5 font-medium ${visao === v ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-600 hover:text-neutral-900"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {podeEditar && (
+            <button
+              type="button"
+              onClick={() => abrirNovo(visao === "calendario" ? dia : "")}
+              className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700"
+            >
+              + Agendar
+            </button>
+          )}
+        </div>
+      </div>
+
+      {visao === "calendario" ? (
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <CalendarioEventos eventos={eventos} hoje={hoje} mes={mes} dia={dia} onMes={setMes} onDia={escolherDia} />
+          <section ref={painelDia} className="space-y-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+            <h3 className="text-sm font-semibold text-neutral-900 first-letter:uppercase">
+              {formatarDia(dia, { weekday: "long", day: "numeric", month: "long" })}
+            </h3>
+            {doDia.map(cartao)}
+            {doDia.length === 0 && (
+              <div className="rounded-xl border border-dashed border-neutral-300 bg-white p-6 text-center">
+                <p className="text-sm text-neutral-500">Nenhum evento neste dia.</p>
+                {podeEditar && (
+                  <button type="button" onClick={() => abrirNovo(dia)} className="mt-2 text-sm font-medium text-violet-600 hover:underline">
+                    Agendar neste dia
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      ) : eventos.length === 0 ? (
         <p className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-400">
           Nenhum evento agendado ainda.
         </p>
+      ) : (
+        <div className="space-y-3">{eventos.map(cartao)}</div>
       )}
-
-      {eventos.map((e) => {
-        const pg = pagamentoInfo(e);
-        return (
-          <div key={e.id} className="rounded-xl border border-neutral-200 bg-white p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <p className="font-semibold text-neutral-900">{e.nomeContratante}</p>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${pg.cls}`}>{pg.label}</span>
-                </div>
-                <p className="text-xs text-neutral-500">
-                  {fmtData(e.dataEvento)}
-                  {e.horaInicio && ` · ${e.horaInicio}${e.horaFim ? `–${e.horaFim}` : ""}`}
-                  {e.whatsapp && ` · ${e.whatsapp}`}
-                </p>
-                <EnderecoView endereco={e.endereco} />
-              </div>
-              {podeEditar && (
-                <div className="flex shrink-0 items-center gap-2">
-                  <select
-                    value={e.status}
-                    onChange={(ev) => mudarStatus(e, ev.target.value)}
-                    className="rounded-lg border border-neutral-200 px-2 py-1 text-xs"
-                  >
-                    {STATUS_OPCOES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-                  </select>
-                  <button onClick={() => abrirEdicao(e)} className="text-xs text-violet-600 hover:underline">Editar</button>
-                  <button onClick={() => excluir(e)} className="text-xs text-red-500 hover:underline">Excluir</button>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-neutral-600">
-              <span>Convidados: <strong>{e.qtdConvidados ?? "—"}</strong></span>
-
-              {editandoReal === e.id ? (
-                <span className="flex items-center gap-1">
-                  Compareceram:
-                  <input
-                    type="number" min="0" autoFocus
-                    value={valorReal}
-                    onChange={(ev) => setValorReal(ev.target.value)}
-                    onKeyDown={(ev) => { if (ev.key === "Enter") salvarReal(e.id); }}
-                    className="w-16 rounded border border-neutral-300 px-1.5 py-0.5"
-                  />
-                  <button onClick={() => salvarReal(e.id)} className="text-violet-600">✓</button>
-                </span>
-              ) : (
-                <button
-                  onClick={() => { setEditandoReal(e.id); setValorReal(String(e.qtdConvidadosReal ?? "")); }}
-                  className="rounded-full bg-neutral-100 px-2 py-0.5 hover:bg-neutral-200"
-                >
-                  Compareceram: <strong>{e.qtdConvidadosReal ?? "informar"}</strong>
-                </button>
-              )}
-
-              {podeVerValor && e.valorContrato != null && (
-                <span>Valor: <strong>{e.valorContrato.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</strong></span>
-              )}
-
-              {podeVerValor ? (
-                <>
-                  <button
-                    onClick={() => togglePagamento(e, "sinal")}
-                    className={`rounded-full px-2 py-0.5 ${e.sinalPagoEm ? "bg-emerald-50 text-emerald-700" : "bg-neutral-100 text-neutral-500"}`}
-                  >
-                    {e.sinalPagoEm ? "✓ Sinal pago" : "Marcar sinal pago"}
-                  </button>
-                  <button
-                    onClick={() => togglePagamento(e, "restante")}
-                    className={`rounded-full px-2 py-0.5 ${e.restantePagoEm ? "bg-emerald-50 text-emerald-700" : "bg-neutral-100 text-neutral-500"}`}
-                  >
-                    {e.restantePagoEm ? "✓ Restante pago" : "Marcar restante pago"}
-                  </button>
-                </>
-              ) : null}
-            </div>
-
-            {e.itens.length > 0 && (
-              <ul className="mt-2 flex flex-wrap gap-1.5">
-                {e.itens.map((i) => (
-                  <li key={i.id} className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs text-neutral-700">
-                    {i.nomeItem}
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {(e.pizzaiolos.length > 0 || e.garcons.length > 0) && (
-              <div className="mt-2 space-y-0.5">
-                <NomesView label="Pizzaiolo(s)" nomes={e.pizzaiolos} />
-                <NomesView label="Garçom(ns)" nomes={e.garcons} />
-              </div>
-            )}
-
-            {e.observacoes && <p className="mt-2 text-xs text-neutral-500">{e.observacoes}</p>}
-          </div>
-        );
-      })}
 
       {form && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
@@ -321,6 +380,12 @@ export function EventosPortalList({
                   />
                 </div>
               </div>
+              {jaNoDia.length > 0 && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  Este dia já tem {jaNoDia.length === 1 ? "1 evento" : `${jaNoDia.length} eventos`}:{" "}
+                  {jaNoDia.map((e) => `${e.nomeContratante}${e.horaInicio ? ` (${e.horaInicio}${e.horaFim ? `–${e.horaFim}` : ""})` : ""}`).join(", ")}
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-neutral-600">Qtd. convidados</label>
