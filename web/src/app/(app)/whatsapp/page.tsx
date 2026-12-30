@@ -5,17 +5,24 @@ import { db } from '@/lib/db';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-async function fetchInstances() {
+type InstanciaEvolution = { name: string; connectionStatus: string };
+
+/** null = a Evolution não respondeu ou recusou (ex.: licença não ativada); não é "nenhuma instância". */
+async function fetchInstances(): Promise<InstanciaEvolution[] | null> {
   try {
     const res = await fetch(`${EVOLUTION_API_URL}/instance/fetchInstances`, {
       headers: evoHeaders(),
       cache: 'no-store',
     });
     const data = await res.json();
-    const list = Array.isArray(data) ? data : Object.values(data);
-    return list as Array<{ name: string; connectionStatus: string }>;
-  } catch {
-    return [];
+    if (!res.ok || !Array.isArray(data)) {
+      console.error('[WHATSAPP] Evolution recusou a lista de instâncias:', res.status, data?.code ?? data?.error);
+      return null;
+    }
+    return data;
+  } catch (err) {
+    console.error('[WHATSAPP] falha ao listar instâncias:', err);
+    return null;
   }
 }
 
@@ -48,6 +55,21 @@ export default async function WhatsAppPage() {
       orderBy: { nome: 'asc' },
     }),
   ]);
+
+  if (!evolutionInstances) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-2xl font-semibold tracking-tight">WhatsApp</h1>
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-medium">A Evolution API não está respondendo.</p>
+          <p className="mt-1">
+            Não dá para ver os números nem enviar mensagens agora. Isso não quer dizer que eles foram apagados:
+            não crie instâncias novas. Verifique o painel da Evolution e recarregue esta página.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Mapa nome da instância → cliente
   const clienteMap = new Map<string, ClienteInfo>();
