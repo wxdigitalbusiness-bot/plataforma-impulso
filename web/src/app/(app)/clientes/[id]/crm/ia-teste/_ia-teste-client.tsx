@@ -256,7 +256,7 @@ function SugestaoDetail({
   }
 
   return (
-    <div className="flex h-[600px] flex-col rounded-xl border border-neutral-200 bg-white">
+    <div className="flex h-full flex-col rounded-xl border border-neutral-200 bg-white">
       <div className="shrink-0 border-b border-neutral-100 p-4">
         <p className="font-medium text-neutral-800">{s.leadNome || "(sem nome)"}</p>
         <p className="mt-1 text-sm text-neutral-600">{s.resumo}</p>
@@ -343,8 +343,8 @@ export function IaTesteList({ clienteId, sugestoes }: { clienteId: number; suges
   }
 
   return (
-    <div className="flex items-start gap-4">
-      <ul className="flex h-[600px] w-72 shrink-0 flex-col gap-2 overflow-y-auto">
+    <div className="flex min-h-[420px] flex-1 gap-4">
+      <ul className="flex w-72 shrink-0 flex-col gap-2 overflow-y-auto">
         {sugestoes.map((s) => (
           <li key={s.id}>
             <SugestaoCardMini s={s} isSelected={s.id === selectedId} onClick={() => setSelectedId(s.id)} />

@@ -96,7 +96,7 @@ export default async function IaTestePage({ params }: Props) {
     }));
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold text-neutral-900">Classificação por IA (teste)</h2>
